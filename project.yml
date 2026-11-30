@@ -1,0 +1,40 @@
+name: Musicer
+options:
+  deploymentTarget:
+    iOS: 17.0
+  createIntermediateGroups: true
+settings:
+  SWIFT_VERSION: 5.0
+  TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Musicer:
+    type: application
+    platform: iOS
+    bundleId: com.xlccheeron.musicer
+    deploymentTarget: 17.0
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.xlccheeron.musicer
+      DISPLAY_NAME: Musicer
+      GENERATE_INFOPLIST_FILE: NO
+    sources:
+      - path: /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer
+    # CarPlay 音频应用需要 com.apple.developer.carplay-audio 权限（需向 Apple 申请）。
+    # 若尚未获批导致真机签名失败，删除下面这段 entitlements 即可（CarPlay 代码仍保留，权限获批后再加回）。
+    entitlements:
+      path: /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Musicer.entitlements
+      properties:
+        com.apple.developer.carplay-audio: true
+    info:
+      path: /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Musicer
+        CFBundleName: Musicer
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes:
+          - audio
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight

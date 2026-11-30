@@ -1,0 +1,437 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1242C4F7F3799CFD3B2FEB53 /* DocumentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CB16F2D7216616C98CDCCDF /* DocumentPicker.swift */; };
+		131DE40E86DDD75FF4192823 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6FE869820C2277A01946DA0 /* SettingsView.swift */; };
+		140FD439540DE723DD95909A /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733E44CED6DF56165D8ED7B9 /* Track.swift */; };
+		177F64CDD0F15FA6C42CC91F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8708960AA37DAD898DE32EC8 /* ContentView.swift */; };
+		2C1D9B3BE618DA61E7FDE961 /* AudioEqualizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D928B61244B7368CCCC55F49 /* AudioEqualizer.swift */; };
+		2C70481F6D69796D85500061 /* MetadataReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF946BA191E165BCEC7CF90 /* MetadataReader.swift */; };
+		2DC2CB2532568C669C7064B3 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FB523E1B3374B427C7E4B5B /* CarPlaySceneDelegate.swift */; };
+		34BFF2082D46DBF886697CAE /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7742F847D3E3A1FEA58707D /* AppEnvironment.swift */; };
+		730FF7A4993F1A0A1B5FA292 /* MusicerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B02AF96880CA340F53ADD0A /* MusicerIntents.swift */; };
+		832D00E37B5F8B72E5E08C3E /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74AE598CA158360E71FEDEC4 /* SearchView.swift */; };
+		856362D5DE9F495C6AD6CB0C /* CrossfadePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE59A62ECE44DFFE328633B /* CrossfadePlayer.swift */; };
+		AA4C8650AA5679550697613A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B7269C7B3B5635738A116BD8 /* Assets.xcassets */; };
+		AAB0BE5242613396E3DC6059 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECEDCFAE576329D7F24D7B9D /* LibraryStore.swift */; };
+		AAC9369B2C076C013DCF6806 /* MusicerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14BB9FD9012866A764B26C86 /* MusicerApp.swift */; };
+		B018957BF12CA3BC22126321 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30880ED027B2365AA76A733C /* NowPlayingView.swift */; };
+		B717DD6121F1B2DF53242DAF /* GraphicEQView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48F9287E4ED5E69EB6651BE9 /* GraphicEQView.swift */; };
+		B7317C048FDCC5BD2AE0A8E0 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CABA8786F619206139A33FE /* LibraryView.swift */; };
+		D7DBAAF8C9E25F15D90C8CD8 /* LyricsParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A1099FBDC3629E2A84DEDC /* LyricsParser.swift */; };
+		DD807027BEA9C8F5A7408265 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0D6221CE282E91270EB8D1 /* Components.swift */; };
+		EA638B0A2CF145457AADB3A5 /* ArtworkPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C42BEF3A3019E7DDADAF9B3 /* ArtworkPalette.swift */; };
+		EB602826B382C45590055821 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1653F479077A20BF3B905003 /* SettingsStore.swift */; };
+		EC12F09EB947142FC76C8727 /* ID3Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 563593E7C514D48EE6B909B0 /* ID3Reader.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		14BB9FD9012866A764B26C86 /* MusicerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicerApp.swift; sourceTree = "<group>"; };
+		1653F479077A20BF3B905003 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		1FB523E1B3374B427C7E4B5B /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		2BE59A62ECE44DFFE328633B /* CrossfadePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrossfadePlayer.swift; sourceTree = "<group>"; };
+		2C42BEF3A3019E7DDADAF9B3 /* ArtworkPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkPalette.swift; sourceTree = "<group>"; };
+		2CB16F2D7216616C98CDCCDF /* DocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPicker.swift; sourceTree = "<group>"; };
+		30880ED027B2365AA76A733C /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
+		48F9287E4ED5E69EB6651BE9 /* GraphicEQView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphicEQView.swift; sourceTree = "<group>"; };
+		563593E7C514D48EE6B909B0 /* ID3Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ID3Reader.swift; sourceTree = "<group>"; };
+		5FF946BA191E165BCEC7CF90 /* MetadataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataReader.swift; sourceTree = "<group>"; };
+		6B02AF96880CA340F53ADD0A /* MusicerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicerIntents.swift; sourceTree = "<group>"; };
+		6C0D6221CE282E91270EB8D1 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		733E44CED6DF56165D8ED7B9 /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
+		74AE598CA158360E71FEDEC4 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
+		8708960AA37DAD898DE32EC8 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		8CABA8786F619206139A33FE /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		B5E9BB34BF88DA6E8796E39D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		B6FE869820C2277A01946DA0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B7269C7B3B5635738A116BD8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CDC651B2EE22E9B7C98A5F53 /* Musicer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Musicer.entitlements; sourceTree = "<group>"; };
+		D928B61244B7368CCCC55F49 /* AudioEqualizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEqualizer.swift; sourceTree = "<group>"; };
+		E4A1099FBDC3629E2A84DEDC /* LyricsParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsParser.swift; sourceTree = "<group>"; };
+		E7742F847D3E3A1FEA58707D /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
+		ECB01D266DA94C002CDA4440 /* Musicer.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Musicer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		ECEDCFAE576329D7F24D7B9D /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		10271306D65ECBB4565E6958 /* Musicer */ = {
+			isa = PBXGroup;
+			children = (
+				CDC651B2EE22E9B7C98A5F53 /* Musicer.entitlements */,
+				14BB9FD9012866A764B26C86 /* MusicerApp.swift */,
+				AF68C785C9BC8C5CF6FCBC3D /* CarPlay */,
+				FD0C5401821416637484ECEC /* Intents */,
+				AD49D46E944097FDA07C7426 /* Models */,
+				E3D8602D5B71033F54FFED9B /* Resources */,
+				2F31EF3BEBD36ED9276CEDF8 /* Services */,
+				B9F83C6A6DD9533F2A82503A /* Views */,
+			);
+			path = Musicer;
+			sourceTree = "<group>";
+		};
+		2F31EF3BEBD36ED9276CEDF8 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				2C42BEF3A3019E7DDADAF9B3 /* ArtworkPalette.swift */,
+				D928B61244B7368CCCC55F49 /* AudioEqualizer.swift */,
+				2BE59A62ECE44DFFE328633B /* CrossfadePlayer.swift */,
+				563593E7C514D48EE6B909B0 /* ID3Reader.swift */,
+				ECEDCFAE576329D7F24D7B9D /* LibraryStore.swift */,
+				E4A1099FBDC3629E2A84DEDC /* LyricsParser.swift */,
+				5FF946BA191E165BCEC7CF90 /* MetadataReader.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		439D5816E5FB39445F2B943D = {
+			isa = PBXGroup;
+			children = (
+				10271306D65ECBB4565E6958 /* Musicer */,
+				FE094B8C8FED56785FE42EEA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AD49D46E944097FDA07C7426 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				E7742F847D3E3A1FEA58707D /* AppEnvironment.swift */,
+				1653F479077A20BF3B905003 /* SettingsStore.swift */,
+				733E44CED6DF56165D8ED7B9 /* Track.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		AF68C785C9BC8C5CF6FCBC3D /* CarPlay */ = {
+			isa = PBXGroup;
+			children = (
+				1FB523E1B3374B427C7E4B5B /* CarPlaySceneDelegate.swift */,
+			);
+			path = CarPlay;
+			sourceTree = "<group>";
+		};
+		B9F83C6A6DD9533F2A82503A /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				6C0D6221CE282E91270EB8D1 /* Components.swift */,
+				8708960AA37DAD898DE32EC8 /* ContentView.swift */,
+				2CB16F2D7216616C98CDCCDF /* DocumentPicker.swift */,
+				48F9287E4ED5E69EB6651BE9 /* GraphicEQView.swift */,
+				8CABA8786F619206139A33FE /* LibraryView.swift */,
+				30880ED027B2365AA76A733C /* NowPlayingView.swift */,
+				74AE598CA158360E71FEDEC4 /* SearchView.swift */,
+				B6FE869820C2277A01946DA0 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		E3D8602D5B71033F54FFED9B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B7269C7B3B5635738A116BD8 /* Assets.xcassets */,
+				B5E9BB34BF88DA6E8796E39D /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		FD0C5401821416637484ECEC /* Intents */ = {
+			isa = PBXGroup;
+			children = (
+				6B02AF96880CA340F53ADD0A /* MusicerIntents.swift */,
+			);
+			path = Intents;
+			sourceTree = "<group>";
+		};
+		FE094B8C8FED56785FE42EEA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				ECB01D266DA94C002CDA4440 /* Musicer.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2A56CAE0A4932196BA946B9D /* Musicer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1CF7978AF999D56A340CF966 /* Build configuration list for PBXNativeTarget "Musicer" */;
+			buildPhases = (
+				783DE2270F7E2CB8D90AF91B /* Sources */,
+				3DD58498A3E6CAD1521EF13F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Musicer;
+			packageProductDependencies = (
+			);
+			productName = Musicer;
+			productReference = ECB01D266DA94C002CDA4440 /* Musicer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1F0AE48FAEA7E2351E6B4796 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 651FB4538DE5BB257A6D55DB /* Build configuration list for PBXProject "Musicer" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 439D5816E5FB39445F2B943D;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FE094B8C8FED56785FE42EEA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				2A56CAE0A4932196BA946B9D /* Musicer */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3DD58498A3E6CAD1521EF13F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA4C8650AA5679550697613A /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		783DE2270F7E2CB8D90AF91B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				34BFF2082D46DBF886697CAE /* AppEnvironment.swift in Sources */,
+				EA638B0A2CF145457AADB3A5 /* ArtworkPalette.swift in Sources */,
+				2C1D9B3BE618DA61E7FDE961 /* AudioEqualizer.swift in Sources */,
+				2DC2CB2532568C669C7064B3 /* CarPlaySceneDelegate.swift in Sources */,
+				DD807027BEA9C8F5A7408265 /* Components.swift in Sources */,
+				177F64CDD0F15FA6C42CC91F /* ContentView.swift in Sources */,
+				856362D5DE9F495C6AD6CB0C /* CrossfadePlayer.swift in Sources */,
+				1242C4F7F3799CFD3B2FEB53 /* DocumentPicker.swift in Sources */,
+				B717DD6121F1B2DF53242DAF /* GraphicEQView.swift in Sources */,
+				EC12F09EB947142FC76C8727 /* ID3Reader.swift in Sources */,
+				AAB0BE5242613396E3DC6059 /* LibraryStore.swift in Sources */,
+				B7317C048FDCC5BD2AE0A8E0 /* LibraryView.swift in Sources */,
+				D7DBAAF8C9E25F15D90C8CD8 /* LyricsParser.swift in Sources */,
+				2C70481F6D69796D85500061 /* MetadataReader.swift in Sources */,
+				AAC9369B2C076C013DCF6806 /* MusicerApp.swift in Sources */,
+				730FF7A4993F1A0A1B5FA292 /* MusicerIntents.swift in Sources */,
+				B018957BF12CA3BC22126321 /* NowPlayingView.swift in Sources */,
+				832D00E37B5F8B72E5E08C3E /* SearchView.swift in Sources */,
+				EB602826B382C45590055821 /* SettingsStore.swift in Sources */,
+				131DE40E86DDD75FF4192823 /* SettingsView.swift in Sources */,
+				140FD439540DE723DD95909A /* Track.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		42762FE4CA4FBEFF4F3BAE71 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		7B10707C2B194DC025601038 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Musicer.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DISPLAY_NAME = Musicer;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xlccheeron.musicer;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		80EF232F1033EBB5636C3C56 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8669D5093F38FFD37F936ABE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Musicer.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DISPLAY_NAME = Musicer;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xlccheeron.musicer;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1CF7978AF999D56A340CF966 /* Build configuration list for PBXNativeTarget "Musicer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B10707C2B194DC025601038 /* Debug */,
+				8669D5093F38FFD37F936ABE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		651FB4538DE5BB257A6D55DB /* Build configuration list for PBXProject "Musicer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				80EF232F1033EBB5636C3C56 /* Debug */,
+				42762FE4CA4FBEFF4F3BAE71 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1F0AE48FAEA7E2351E6B4796 /* Project object */;
+}
