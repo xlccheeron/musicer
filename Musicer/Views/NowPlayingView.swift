@@ -7,6 +7,12 @@ struct NowPlayingView: View {
     @State private var artworkMode: ArtworkMode = .cover
     @State private var showQueue = false
     @State private var page: MusicPage?
+    /// 下滑收起时的跟手位移
+    @State private var dismissDrag: CGFloat = 0
+    /// 本次手势中出现过的最大下滑速度（pt/s），用于识别手指明显加速的甩动
+    @State private var dismissPeakVelocity: CGFloat = 0
+    /// 音质详情弹窗
+    @State private var showingQuality = false
 
     private enum ArtworkMode {
         case cover, lyrics
@@ -25,39 +31,70 @@ struct NowPlayingView: View {
 
     var body: some View {
         GeometryReader { geo in
+            // 小屏（SE2 起）按高度等比收缩控件与间距；大屏保持设计尺寸，不放大
+            let s = Self.layoutScale(forHeight: geo.size.height)
             ZStack {
                 backgroundView(geo)
                 if let track {
                     VStack(spacing: 0) {
-                        grabber
+                        // 紫色区域：顶部横条固定在页面最上方
+                        Capsule()
+                            .fill(.white.opacity(0.35))
+                            .frame(width: 38 * s, height: 5 * s)
+                            .frame(height: 34 * s)
+                            .contentShape(Rectangle())
+                            .gesture(dismissGesture(pageHeight: geo.size.height))
+
+                        // 蓝色区域：封面 / 歌词显示区（占满中间空间）
+                        Group {
+                            if artworkMode == .cover {
+                                artworkArea(track: track, size: artworkSize(for: geo, scale: s))
+                                    .contentShape(Rectangle())
+                                    .gesture(dismissGesture(pageHeight: geo.size.height))
+                            } else {
+                                // 歌词页：标题栏在蓝框顶部，歌词在剩余空间靠左居中
+                                VStack(spacing: 0) {
+                                    compactHeader(track, pageHeight: geo.size.height)
+                                    lyricsArea(track)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        // 红色区域：控件整体靠下
                         if artworkMode == .cover {
-                            Spacer(minLength: 6)
-                            artworkArea(track: track, size: cardSize(for: geo))
-                            Spacer(minLength: 12)
-                            titleRow(track)
-                        } else {
-                            compactHeader(track)
-                            lyricsArea(track)
+                            titleRow(track, scale: s)
                         }
                         if let message = player.interruptionMessage {
-                            interruptionHint(message)
+                            interruptionHint(message, scale: s)
                         }
-                        progressSection(track)
-                        transportControls
-                        volumeRow
-                        bottomRow
+                        progressSection(track, scale: s)
+                        transportControls(scale: s)
+                        volumeRow(scale: s)
+                        bottomRow(scale: s)
                     }
                     .padding(.horizontal, 26)
-                    .padding(.top, 48)
-                    .padding(.bottom, 16)
+                    .padding(.top, 52 * s)   // 让横条落在状态栏下方的紫色区域
+                    .padding(.bottom, 8 * s)
+                    // 抽屉式整体跟手下移：横条/封面/控件一起联动
+                    .offset(y: dismissDrag)
+                    // 跟手阶段不走任何隐式动画，避免逐帧刷新被插值造成抽搐
+                    .animation(nil, value: dismissDrag)
                 } else {
                     emptyState
+                }
+                if showingQuality, let track {
+                    QualityDetailOverlay(track: track) { showingQuality = false }
                 }
             }
         }
         .preferredColorScheme(.dark)
         .onAppear {
             #if DEBUG
+            if let drag = ProcessInfo.processInfo.environment["MUSICER_SAMPLE_DRAG"], let value = Double(drag) {
+                dismissDrag = value
+            }
             if ProcessInfo.processInfo.environment["MUSICER_SAMPLE_LYRICS"] == "1" {
                 artworkMode = .lyrics
             }
@@ -111,21 +148,63 @@ struct NowPlayingView: View {
         .ignoresSafeArea()
     }
 
-    // MARK: - 顶部抓手
+    // MARK: - 下滑收起手势
 
-    private var grabber: some View {
-        Capsule()
-            .fill(.white.opacity(0.35))
-            .frame(width: 38, height: 5)
-            .padding(.top, 4)
-            .gesture(
-                DragGesture(minimumDistance: 8)
-                    .onEnded { value in
-                        if value.translation.height > 40 {
-                            withAnimation { player.expanded = false }
-                        }
-                    }
-            )
+    /// 布局缩放系数：以 iPhone X（812pt 高）为 1。
+    /// 小屏（SE2 等）按高度等比收缩控件与间距，避免底部控件被挤出屏幕；
+    /// 大屏（Pro Max 及以内）保持设计尺寸不放大，更大的屏幕同样按 1 处理。
+    private static func layoutScale(forHeight height: CGFloat) -> CGFloat {
+        min(1, max(0.80, height / 812))
+    }
+
+    /// 封面显示尺寸：接近满宽，高度自适应中间区域
+    private func artworkSize(for geo: GeometryProxy, scale s: CGFloat) -> CGFloat {
+        min(geo.size.width - 52 * s, geo.size.height * 0.5 * s)
+    }
+
+    /// 顶部横条 / 封面 / 歌词顶栏下滑：跟手移动，滑过一段距离或明显加速即收起。
+    /// 手势期间不做任何隐式动画，保证逐帧跟手、不抽搐。
+    private func dismissGesture(pageHeight: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                // 记录本次手势出现过的最大下滑速度（系统给出的甩动速度，pt/s）
+                dismissPeakVelocity = max(dismissPeakVelocity, value.velocity.height)
+                // 完全跟手：手指移动多少，页面就下移多少（向上回拖时同样跟随回弹）
+                dismissDrag = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                let decision = Self.dismissDecision(
+                    distance: value.translation.height,
+                    velocity: dismissPeakVelocity,
+                    pageHeight: pageHeight
+                )
+                dismissPeakVelocity = 0
+                switch decision {
+                case .dismiss:
+                    // 保留当前位移：页面从现在的位置直接滑出，
+                    // 不先归零（否则会先弹回顶部再收起，出现明显抽搐）。
+                    withAnimation(.easeInOut(duration: 0.26)) { player.expanded = false }
+                case .cancel:
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { dismissDrag = 0 }
+                }
+            }
+    }
+
+    /// 下滑收起的判定结果
+    enum DismissDecision {
+        case dismiss
+        case cancel
+    }
+
+    /// 判定规则：
+    /// - 累计下滑距离超过阈值（匀速或减速滑一段距离）→ 收起；
+    /// - 甩动速度明显（手指加速滑动）→ 收起；
+    /// - 其余情况松手回弹。
+    static func dismissDecision(distance: CGFloat, velocity: CGFloat, pageHeight: CGFloat) -> DismissDecision {
+        let threshold = min(max(pageHeight * 0.14, 70), 140)
+        if distance > threshold { return .dismiss }
+        if velocity > 900, distance > 20 { return .dismiss }
+        return .cancel
     }
 
     // MARK: - 封面区域（方形 / 唱片）
@@ -159,13 +238,13 @@ struct NowPlayingView: View {
 
     // MARK: - 标题与更多菜单
 
-    private func titleRow(_ track: Track) -> some View {
+    private func titleRow(_ track: Track, scale s: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 12) {
             titleAndArtist(track, titleFont: .title3.weight(.semibold), artistFont: .subheadline, spacing: 4)
             Spacer(minLength: 8)
             moreMenu
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, 10 * s)
     }
 
     /// 歌名 + 歌手文本块
@@ -183,18 +262,21 @@ struct NowPlayingView: View {
     }
 
     /// 歌词模式下的顶栏：小封面 + 歌名 + 更多
-    private func compactHeader(_ track: Track) -> some View {
+    private func compactHeader(_ track: Track, pageHeight: CGFloat) -> some View {
         HStack(spacing: 12) {
             ArtworkView(data: track.artworkData, size: 48, radius: 6)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.25)) { artworkMode = .cover }
+                    withAnimation(.easeInOut(duration: 0.19)) { artworkMode = .cover }
                 }
             titleAndArtist(track, titleFont: .subheadline.weight(.semibold), artistFont: .caption, spacing: 2)
             Spacer(minLength: 8)
             moreMenu
         }
         .padding(.bottom, 6)
+        .contentShape(Rectangle())
+        // 歌词页也能从顶栏下滑收起播放页
+        .gesture(dismissGesture(pageHeight: pageHeight))
     }
 
     private var moreMenu: some View {
@@ -222,6 +304,8 @@ struct NowPlayingView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(.white.opacity(0.92))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
     }
 
@@ -237,15 +321,15 @@ struct NowPlayingView: View {
 
     private func lyricsArea(_ track: Track) -> some View {
         LyricsView(track: track)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.bottom, 4)
     }
 
     private func showLyrics() {
-        withAnimation(.easeInOut(duration: 0.25)) { artworkMode = .lyrics }
+        withAnimation(.easeInOut(duration: 0.19)) { artworkMode = .lyrics }
     }
 
-    private func interruptionHint(_ message: String) -> some View {
+    private func interruptionHint(_ message: String, scale s: CGFloat) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "pause.circle.fill")
             Text(message)
@@ -255,22 +339,29 @@ struct NowPlayingView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.white.opacity(0.14), in: Capsule())
-        .padding(.bottom, 10)
+        .padding(.bottom, 10 * s)
     }
 
     // MARK: - 进度与音质
 
-    private func progressSection(_ track: Track) -> some View {
-        VStack(spacing: 8) {
-            SlimSlider(
+    private func progressSection(_ track: Track, scale s: CGFloat) -> some View {
+        VStack(spacing: 8 * s) {
+            SwellSlider(
                 value: Binding(get: { player.progress }, set: { player.seek(to: $0) }),
-                range: 0...max(1, track.duration)
+                range: 0...max(1, track.duration),
+                tapStep: min(3, max(0.5, track.duration * 0.01))
             )
             HStack {
                 Text(timeText(player.progress))
                 Spacer(minLength: 6)
-                // 音质档位徽标（AAC / Lossless / Hi-Res Lossless / Dolby Atmos）
-                QualityBadgeView(tier: track.qualityTier)
+                // 音质档位徽标：扩大点击范围，点击弹出详情
+                Button { showingQuality = true } label: {
+                    QualityBadgeView(tier: track.qualityTier)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Spacer(minLength: 6)
                 Text("-" + timeText(max(0, track.duration - player.progress)))
             }
@@ -278,77 +369,82 @@ struct NowPlayingView: View {
             .monospacedDigit()
             .foregroundStyle(.white.opacity(0.7))
         }
-        .padding(.bottom, 14)
+        .padding(.bottom, 14 * s)
     }
 
     // MARK: - 传输控制
 
-    private var transportControls: some View {
-        HStack(spacing: 54) {
+    private func transportControls(scale s: CGFloat) -> some View {
+        HStack(spacing: 54 * s) {
             Button { player.previous() } label: {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: 30 * s))
                     .foregroundStyle(.white)
             }
             Button { player.toggle() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 40, weight: .medium))
+                    .font(.system(size: 40 * s, weight: .medium))
                     .foregroundStyle(.white)
-                    .frame(width: 72, height: 72)
+                    .frame(width: 72 * s, height: 72 * s)
             }
             Button { player.next() } label: {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: 30 * s))
                     .foregroundStyle(.white)
             }
         }
-        .padding(.bottom, 18)
+        .padding(.bottom, 18 * s)
     }
 
-    private var volumeRow: some View {
+    private func volumeRow(scale s: CGFloat) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "speaker.wave.1.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.75))
-            SlimSlider(
+            SwellSlider(
                 value: Binding(get: { Double(player.volume) }, set: { player.volume = Float($0) }),
-                range: 0...1
+                range: 0...1,
+                tapStep: 0.05
             )
             Image(systemName: "speaker.wave.3.fill")
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.75))
         }
-        .padding(.bottom, 22)
+        .padding(.bottom, 22 * s)
     }
 
     // MARK: - 底部图标
 
-    private var bottomRow: some View {
+    private func bottomRow(scale s: CGFloat) -> some View {
         HStack {
             if settings.showLyricsButton {
                 Button { toggleLyrics() } label: {
                     Image(systemName: "text.bubble")
-                        .font(.system(size: 21, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.white.opacity(artworkMode == .lyrics ? 1 : 0.88))
+                        .frame(width: 44 * s, height: 44 * s)
+                        .contentShape(Rectangle())
                 }
             }
             Spacer()
             // 系统音频输出 / 投屏设备选择器
             RoutePicker()
-                .frame(width: 26, height: 26)
+                .frame(width: 26 * s, height: 26 * s)
                 .opacity(0.9)
             Spacer()
             Button { showQueue = true } label: {
                 Image(systemName: "list.bullet")
-                    .font(.system(size: 21, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 44 * s, height: 44 * s)
+                    .contentShape(Rectangle())
             }
         }
         .padding(.horizontal, 28)
     }
 
     private func toggleLyrics() {
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(.easeInOut(duration: 0.19)) {
             artworkMode = artworkMode == .lyrics ? .cover : .lyrics
         }
     }
@@ -370,13 +466,31 @@ struct NowPlayingView: View {
     }
 }
 
+
 /// 铺满主区域的歌词视图（参考 Apple Music）
 private struct LyricsView: View {
     let track: Track
     @EnvironmentObject private var player: CrossfadePlayer
 
+    /// 手动上下翻时显示全部歌词；松开 5 秒后回到当前播放行
+    @State private var showingAll = false
+    @State private var wheelOffset: CGFloat = 0
+    @State private var dragStartOffset: CGFloat = 0
+    @State private var dragStartY: CGFloat = 0
+    @State private var returnTask: Task<Void, Never>?
+
+    /// 每一行在"滚轮"上的高度
+    private let rowHeight: CGFloat = 62
+
     private var lines: [LyricLine] { track.lyrics }
     private var currentIndex: Int? { LyricsParser.index(at: player.progress, in: lines) }
+
+    /// 正常播放时只显示当前行与前后两行
+    private var visibleRange: Range<Int> {
+        if showingAll || lines.isEmpty { return 0..<lines.count }
+        guard let current = currentIndex else { return 0..<lines.count }
+        return max(0, current - 2)..<min(lines.count, current + 3)
+    }
 
     var body: some View {
         Group {
@@ -387,29 +501,77 @@ private struct LyricsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 16) {
-                            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                                lyricRow(line, index: index)
-                                    .id(line.id)
-                                    .contentShape(Rectangle())
-                                    // 点击歌词跳转到该句时间
-                                    .onTapGesture {
-                                        if let time = line.time { player.seek(to: time) }
-                                    }
-                                    .animation(.easeInOut(duration: 0.2), value: currentIndex)
-                            }
+                GeometryReader { geo in
+                    let centerY = geo.size.height / 2
+                    let current = currentIndex ?? 0
+
+                    ZStack(alignment: .topLeading) {
+                        // 高亮窗口固定在中央，歌词像贴在滚轮上一样从窗口中穿过
+                        ForEach(Array(visibleRange), id: \.self) { index in
+                            let y = centerY
+                                + CGFloat(index - current) * rowHeight
+                                - rowHeight / 2
+                                - wheelOffset
+
+                            lyricRow(lines[index], index: index)
+                                .frame(width: geo.size.width - 8, height: rowHeight, alignment: .leading)
+                                .offset(y: y)
+                                // 窗口外的歌词灰度显示
+                                .opacity(opacity(for: index, y: y, centerY: centerY))
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if let time = lines[index].time { player.seek(to: time) }
+                                }
+                                .animation(.easeInOut(duration: 0.30), value: current)
+                                .animation(.easeInOut(duration: 0.30), value: wheelOffset)
                         }
-                        .padding(.vertical, 8)
                     }
-                    .onChange(of: currentIndex) { _, new in
-                        guard let new, new < lines.count else { return }
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            proxy.scrollTo(lines[new].id, anchor: .center)
-                        }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 18)
+                            .onChanged { g in
+                                if !showingAll {
+                                    showingAll = true
+                                    dragStartOffset = wheelOffset
+                                    dragStartY = g.startLocation.y
+                                }
+                                returnTask?.cancel()
+                                // 手指移动多少，歌词就跟着走多少（相对位移）
+                                wheelOffset = dragStartOffset - (g.location.y - dragStartY)
+                            }
+                            .onEnded { _ in
+                                scheduleReturn()
+                            }
+                    )
+                    .onChange(of: current) { _, _ in
+                        guard !showingAll else { return }
+                        withAnimation(.easeInOut(duration: 0.30)) { wheelOffset = 0 }
                     }
                 }
+            }
+        }
+        .onDisappear { returnTask?.cancel() }
+    }
+
+    /// 窗口内高亮，窗口外灰度（手动翻看时更明显）
+    private func opacity(for index: Int, y: CGFloat, centerY: CGFloat) -> Double {
+        let distance = abs(y + rowHeight / 2 - centerY) / rowHeight
+        if !showingAll { return 1 }
+        if distance < 0.6 { return 1 }
+        if distance < 1.6 { return 0.5 }
+        return 0.28
+    }
+
+    private func scheduleReturn() {
+        returnTask?.cancel()
+        returnTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.30)) {
+                showingAll = false
+                wheelOffset = 0
             }
         }
     }
@@ -425,7 +587,6 @@ private struct LyricsView: View {
                     .font(isCurrent ? .title2.weight(.bold) : .title3.weight(.semibold))
                     .foregroundStyle(color(for: index))
             }
-            // 翻译：字体更小
             if let translation = line.translation, !translation.isEmpty {
                 Text(translation)
                     .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
@@ -435,7 +596,6 @@ private struct LyricsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 逐字歌词：已唱词高亮、当前词最亮、未唱词淡出（用 AttributedString 保证每个词独立着色且能正常换行）
     private func wordText(_ line: LyricLine, isCurrent: Bool) -> some View {
         let activeIndex = isCurrent ? LyricsParser.activeWordIndex(at: player.progress, in: line) : nil
         var attributed = AttributedString()
@@ -457,6 +617,79 @@ private struct LyricsView: View {
         if index == current { return .white }
         if index < current { return .white.opacity(0.28) }
         return .white.opacity(0.5)
+    }
+}
+
+/// 音质详情弹窗：点击弹窗外部任意位置关闭
+private struct QualityDetailOverlay: View {
+    let track: Track
+    let close: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { close() }
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Image(systemName: track.qualityTier.symbol)
+                        .font(.title3)
+                    Text(track.qualityTier.title)
+                        .font(.title3.weight(.semibold))
+                    Spacer()
+                    Button(action: close) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Divider()
+
+                detailRow("编码格式", track.codec ?? "未知")
+                detailRow("采样率", sampleRateText)
+                detailRow("时长", track.durationText)
+                detailRow("文件格式", (track.url.pathExtension as NSString).uppercased)
+
+                Text(qualityNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+            }
+            .padding(22)
+            .frame(maxWidth: 340)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(.white.opacity(0.15), lineWidth: 1)
+            }
+            .padding(.horizontal, 36)
+            .onTapGesture {} // 吞掉弹窗内的点击，避免穿透到背景关闭
+        }
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).fontWeight(.medium)
+        }
+        .font(.subheadline)
+    }
+
+    private var sampleRateText: String {
+        guard let rate = track.sampleRate, rate > 0 else { return "未知" }
+        return String(format: "%.1f kHz", rate / 1000)
+    }
+
+    private var qualityNote: String {
+        switch track.qualityTier {
+        case .aac: return "标准压缩音频，兼容性与体积均衡。"
+        case .lossless: return "无损压缩，保留完整音频细节。"
+        case .hiResLossless: return "高解析度无损，采样率高于 48 kHz。"
+        case .dolbyAtmos: return "杜比全景声，支持空间音频。"
+        }
     }
 }
 
@@ -616,18 +849,18 @@ private struct TonearmView: View {
         .onAppear { lift = player.isPlaying ? 0 : 1 }
         .onChange(of: player.isPlaying) { _, playing in
             // 播放 → 落针；暂停 → 抬起
-            withAnimation(.easeInOut(duration: 0.5)) {
+            withAnimation(.easeInOut(duration: 0.38)) {
                 lift = playing ? 0 : 1
             }
         }
         .onChange(of: trackId) { _, _ in
             // 切歌：唱臂抬起再落回
             guard player.isPlaying else { return }
-            withAnimation(.easeInOut(duration: 0.35)) { lift = 1 }
+            withAnimation(.easeInOut(duration: 0.26)) { lift = 1 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                 // 期间若已暂停，则保持抬起，不要落回唱片
                 guard player.isPlaying else { return }
-                withAnimation(.easeInOut(duration: 0.4)) { lift = 0 }
+                withAnimation(.easeInOut(duration: 0.30)) { lift = 0 }
             }
         }
     }

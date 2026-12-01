@@ -107,6 +107,8 @@ struct MediaSource: Identifiable, Codable, Hashable {
     var name: String
     var kind: Kind
     var addedAt: Date
+    /// 文件夹来源的安全书签，用于重新扫描（文件来源为 nil）
+    var bookmarkData: Data? = nil
 }
 
 enum RepeatMode: String, CaseIterable {

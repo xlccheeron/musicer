@@ -7,25 +7,60 @@ struct LibraryView: View {
     @State private var showingFiles = false
     @State private var showingFolder = false
 
+    /// 统一的字母顺序比较：跟随系统 locale，中文按拼音排序，忽略大小写。
+    private func isAlphabeticallyBefore(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+    }
+
+    /// 歌曲按标题字母顺序；同名时依次按歌手、id 稳定排序，避免顺序抖动。
+    private func isTrackBefore(_ lhs: Track, _ rhs: Track) -> Bool {
+        let titleOrder = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        if titleOrder != .orderedSame { return titleOrder == .orderedAscending }
+        let artistOrder = lhs.artist.localizedCaseInsensitiveCompare(rhs.artist)
+        if artistOrder != .orderedSame { return artistOrder == .orderedAscending }
+        return lhs.id < rhs.id
+    }
+
+    private var sortedTracks: [Track] {
+        library.tracks.sorted(by: isTrackBefore)
+    }
+
     private var albums: [AlbumGroup] {
         let grouped = Dictionary(grouping: library.tracks) { $0.album }
         return grouped.map { name, tracks in
-            AlbumGroup(name: name, artist: tracks.first?.artist ?? "", artwork: tracks.first?.artworkData, count: tracks.count, date: tracks.first?.dateAdded ?? .distantPast)
+            // 分组本身无序，固定取标题字母序最前的一首作代表，避免副标题/封面每次刷新跳变
+            let representative = tracks.min { isTrackBefore($0, $1) }
+            return AlbumGroup(
+                name: name,
+                artist: representative?.artist ?? "",
+                artwork: representative?.artworkData,
+                count: tracks.count
+            )
         }
-        .sorted { $0.date > $1.date }
+        .sorted { isAlphabeticallyBefore($0.name, $1.name) }
     }
 
     private var artists: [ArtistGroup] {
         let grouped = Dictionary(grouping: library.tracks) { $0.artist }
         return grouped.map { name, tracks in
-            ArtistGroup(name: name, count: tracks.count, artwork: tracks.first?.artworkData)
+            ArtistGroup(name: name, count: tracks.count)
         }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        .sorted { isAlphabeticallyBefore($0.name, $1.name) }
     }
 
     var body: some View {
         Group {
-            if library.tracks.isEmpty {
+            if library.isLoading {
+                // 读取资料库时给出明确反馈，避免看起来像卡白屏
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text("正在读取资料库…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemGroupedBackground))
+            } else if library.tracks.isEmpty {
                 // 导入入口统一由「设置 - 媒体库」接管，资料库为空时保持空白
                 Color(uiColor: .systemGroupedBackground)
                     .ignoresSafeArea()
@@ -84,12 +119,12 @@ struct LibraryView: View {
                         }
                         .padding(.vertical, 4)
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
                 }
 
                 if settings.showAllSongs {
                     Section("歌曲") {
-                        ForEach(library.tracks) { track in
+                        ForEach(sortedTracks) { track in
                             TrackRow(track: track)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) { library.remove(track) } label: {
@@ -115,7 +150,7 @@ struct LibraryView: View {
                             }
                             .padding(.vertical, 4)
                         }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
                     }
                 }
 
@@ -138,7 +173,8 @@ struct LibraryView: View {
                 }
         }
         .listStyle(.plain)
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 66) } // 给悬浮迷你播放器留位
+        // 只有悬浮迷你播放器可见时才让出底部空间
+        .playbackBarInset(isVisible: player.currentTrack != nil)
     }
 }
 
@@ -147,12 +183,10 @@ private struct AlbumGroup {
     let artist: String
     let artwork: Data?
     let count: Int
-    let date: Date
 }
 
 private struct ArtistGroup {
     let name: String
     let count: Int
-    let artwork: Data?
 }
 

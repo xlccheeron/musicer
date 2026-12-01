@@ -18,12 +18,6 @@ targets:
       GENERATE_INFOPLIST_FILE: NO
     sources:
       - path: /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer
-    # CarPlay 音频应用需要 com.apple.developer.carplay-audio 权限（需向 Apple 申请）。
-    # 若尚未获批导致真机签名失败，删除下面这段 entitlements 即可（CarPlay 代码仍保留，权限获批后再加回）。
-    entitlements:
-      path: /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Musicer.entitlements
-      properties:
-        com.apple.developer.carplay-audio: true
     info:
       path: /Users/x/Downloads/Source/Swift/com.xlccheeron.musicer/Musicer/Resources/Info.plist
       properties:

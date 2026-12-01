@@ -24,7 +24,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 }
 
 enum AccentChoice: String, CaseIterable, Identifiable {
-    case random, blue, green, purple, red
+    case random, blue, purple, pink, red, orange, yellow, green
 
     var id: String { rawValue }
 
@@ -32,9 +32,12 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         switch self {
         case .random: return "随机"
         case .blue: return "蓝色"
-        case .green: return "绿色"
         case .purple: return "紫色"
+        case .pink: return "粉色"
         case .red: return "红色"
+        case .orange: return "橙色"
+        case .yellow: return "黄色"
+        case .green: return "绿色"
         }
     }
 
@@ -42,9 +45,12 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         switch self {
         case .random: return nil
         case .blue: return Color(red: 0.20, green: 0.47, blue: 0.96)
-        case .green: return Color(red: 0.16, green: 0.72, blue: 0.45)
         case .purple: return Color(red: 0.56, green: 0.36, blue: 0.95)
+        case .pink: return Color(red: 0.94, green: 0.36, blue: 0.62)
         case .red: return Color(red: 0.95, green: 0.26, blue: 0.31)
+        case .orange: return Color(red: 0.98, green: 0.58, blue: 0.16)
+        case .yellow: return Color(red: 0.95, green: 0.78, blue: 0.18)
+        case .green: return Color(red: 0.16, green: 0.72, blue: 0.45)
         }
     }
 }
@@ -96,6 +102,11 @@ final class SettingsStore: ObservableObject {
         didSet { UserDefaults.standard.set(accent.rawValue, forKey: Keys.accent) }
     }
 
+    /// 底部标签栏只显示图标（隐藏文字）
+    @Published var tabBarIconsOnly: Bool {
+        didSet { UserDefaults.standard.set(tabBarIconsOnly, forKey: Keys.tabBarIconsOnly) }
+    }
+
     // MARK: - 媒体库
 
     @Published var showAllSongs: Bool {
@@ -129,6 +140,7 @@ final class SettingsStore: ObservableObject {
         static let showLyricsButton = "musicer.showLyricsButton"
         static let appearance = "musicer.appearance"
         static let accent = "musicer.accent"
+        static let tabBarIconsOnly = "musicer.tabBar.iconsOnly"
         static let showAllSongs = "musicer.showAllSongs"
         static let showArtists = "musicer.showArtists"
         static let showAlbums = "musicer.showAlbums"
@@ -146,6 +158,7 @@ final class SettingsStore: ObservableObject {
         showLyricsButton = defaults.object(forKey: Keys.showLyricsButton) as? Bool ?? true
         appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
         accent = AccentChoice(rawValue: defaults.string(forKey: Keys.accent) ?? "") ?? .random
+        tabBarIconsOnly = defaults.object(forKey: Keys.tabBarIconsOnly) as? Bool ?? false
         showAllSongs = defaults.object(forKey: Keys.showAllSongs) as? Bool ?? true
         showArtists = defaults.object(forKey: Keys.showArtists) as? Bool ?? true
         showAlbums = defaults.object(forKey: Keys.showAlbums) as? Bool ?? true
@@ -183,7 +196,7 @@ final class SettingsStore: ObservableObject {
         switch accent {
         case .random:
             return ArtworkPalette.accent(from: track?.artworkData) ?? Color(red: 0.95, green: 0.16, blue: 0.30)
-        case .blue, .green, .purple, .red:
+        case .blue, .purple, .pink, .red, .orange, .yellow, .green:
             return accent.color ?? .accentColor
         }
     }
@@ -202,5 +215,20 @@ final class SettingsStore: ObservableObject {
         if let data = try? JSONEncoder().encode(eqBands) {
             UserDefaults.standard.set(data, forKey: Keys.eqBands)
         }
+    }
+}
+
+// MARK: - 显式强调色环境值
+
+/// `.tint()` 在某些容器（Form / NavigationStack / List）内不会反映到 `Color.accentColor`，
+/// 因此单独提供一个显式的环境色，保证所有页面取到同一份强调色。
+private struct MusicerAccentKey: EnvironmentKey {
+    static let defaultValue: Color = .accentColor
+}
+
+extension EnvironmentValues {
+    var musicerAccent: Color {
+        get { self[MusicerAccentKey.self] }
+        set { self[MusicerAccentKey.self] = newValue }
     }
 }

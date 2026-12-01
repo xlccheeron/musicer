@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var player: CrossfadePlayer
     @State private var query = ""
 
     private var results: [Track] {
@@ -42,7 +43,8 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 66) }
+        // 只有悬浮迷你播放器可见时才让出底部空间
+        .playbackBarInset(isVisible: player.currentTrack != nil)
         .navigationTitle("搜索")
         .searchable(text: $query, prompt: "歌曲、歌手、歌词")
     }

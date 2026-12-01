@@ -13,8 +13,11 @@ final class CrossfadePlayer: ObservableObject {
             active.player.volume = volume
         }
     }
-    /// 唱片旋转累计时长（秒），15 秒一圈；由播放页逐帧推进
-    @Published private(set) var spinElapsed: TimeInterval = 0
+    /// 唱片旋转累计时长（秒），15 秒一圈；由播放页逐帧推进。
+    /// 刻意不用 @Published：它每帧都在变，若发布出去会让所有观察播放器的视图
+    /// 每帧重新求值，与下滑手势的每帧刷新叠加后出现掉帧。播放页用 TimelineView
+    /// 自己按帧重绘角度，这里只作为数据来源。
+    private(set) var spinElapsed: TimeInterval = 0
     /// 旋转计时基准
     private var spinLastTick: Date?
 

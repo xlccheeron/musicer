@@ -6,6 +6,8 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var sources: [MediaSource] = []
     /// 读取中（避免启动时先闪一下空态）
     @Published private(set) var isLoading = true
+    /// 正在重新扫描文件夹
+    @Published private(set) var isScanning = false
     @Published var message: String?
 
     private static let storageKey = "musicer.library.v1"
@@ -42,15 +44,26 @@ final class LibraryStore: ObservableObject {
             return
         }
         records = decoded
-        var result: [Track] = []
-        for record in decoded {
-            guard let url = resolve(record.bookmarkData) else { continue }
-            if url.startAccessingSecurityScopedResource() { scopedURLs.append(url) }
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            paths.insert(url.standardizedFileURL.path)
-            result.append(await makeTrack(id: record.id, url: url, bookmark: record.bookmarkData, date: record.dateAdded, sourceId: record.sourceId))
-        }
-        tracks = result.sorted { $0.dateAdded > $1.dateAdded }
+        // 元数据读取（AVAsset + ID3 原始字节）放到后台执行，避免阻塞主线程造成启动白屏
+        let loaded = await Task.detached(priority: .userInitiated) { () -> ([Track], Set<String>, [URL]) in
+            var result: [Track] = []
+            var foundPaths: Set<String> = []
+            var scoped: [URL] = []
+            for record in decoded {
+                guard let url = Self.resolveBookmark(record.bookmarkData) else { continue }
+                if url.startAccessingSecurityScopedResource() { scoped.append(url) }
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                foundPaths.insert(url.standardizedFileURL.path)
+                result.append(await Self.buildTrack(
+                    id: record.id, url: url, bookmark: record.bookmarkData,
+                    date: record.dateAdded, sourceId: record.sourceId
+                ))
+            }
+            return (result, foundPaths, scoped)
+        }.value
+        tracks = loaded.0.sorted { $0.dateAdded > $1.dateAdded }
+        paths = loaded.1
+        scopedURLs = loaded.2
         isLoading = false
     }
 
@@ -87,7 +100,7 @@ final class LibraryStore: ObservableObject {
             let record = BookmarkRecord(id: UUID().uuidString, bookmarkData: bookmark, dateAdded: Date(), sourceId: source.id)
             records.append(record)
             paths.insert(path)
-            tracks.append(await makeTrack(id: record.id, url: url, bookmark: bookmark, date: record.dateAdded, sourceId: source.id))
+            tracks.append(await Self.buildTrack(id: record.id, url: url, bookmark: bookmark, date: record.dateAdded, sourceId: source.id))
             added += 1
         }
         if added > 0 {
@@ -100,11 +113,8 @@ final class LibraryStore: ObservableObject {
 
     /// 添加文件夹时只遍历路径、读取元数据，从不移动或复制任何音频文件。
     func addFolder(_ folder: URL) async {
-        guard folder.startAccessingSecurityScopedResource() else {
-            message = "无法访问该文件夹"
-            return
-        }
-        scopedURLs.append(folder)
+        // 用户选择器授权的 URL 会成功；普通文件 URL 无需作用域也可读取
+        if folder.startAccessingSecurityScopedResource() { scopedURLs.append(folder) }
         guard let subpaths = try? FileManager.default.subpathsOfDirectory(atPath: folder.path) else {
             message = "无法读取该文件夹"
             return
@@ -118,8 +128,84 @@ final class LibraryStore: ObservableObject {
             message = "该文件夹中没有可播放的音乐文件"
             return
         }
-        let source = MediaSource(id: UUID().uuidString, name: folder.lastPathComponent, kind: .folder, addedAt: Date())
+        let bookmark = try? folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        let source = MediaSource(
+            id: UUID().uuidString, name: folder.lastPathComponent, kind: .folder,
+            addedAt: Date(), bookmarkData: bookmark
+        )
         await importInto(Array(files), source: source)
+    }
+
+    /// 重新扫描已加入的文件夹来源：把文件夹里存在但已从媒体库移除的歌曲重新加回。
+    func rescanSources() async {
+        guard !isScanning else { return }
+        isScanning = true
+        defer { isScanning = false }
+
+        var added = 0
+        var revisited = 0
+        for source in sources where source.kind == .folder {
+            revisited += 1
+            guard let folderURL = folderURL(for: source) else { continue }
+
+            if folderURL.startAccessingSecurityScopedResource() { scopedURLs.append(folderURL) }
+            guard let subpaths = try? FileManager.default.subpathsOfDirectory(atPath: folderURL.path) else { continue }
+            let files = subpaths
+                .filter { Self.audioExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+                .sorted()
+                .prefix(500)
+                .map { folderURL.appendingPathComponent($0) }
+
+            for url in files {
+                let path = url.standardizedFileURL.path
+                guard !paths.contains(path) else { continue }
+                guard url.startAccessingSecurityScopedResource() else { continue }
+                scopedURLs.append(url)
+                guard let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else {
+                    continue
+                }
+                let record = BookmarkRecord(
+                    id: UUID().uuidString, bookmarkData: bookmark,
+                    dateAdded: Date(), sourceId: source.id
+                )
+                records.append(record)
+                paths.insert(path)
+                tracks.append(await Self.buildTrack(
+                    id: record.id, url: url, bookmark: bookmark,
+                    date: record.dateAdded, sourceId: source.id
+                ))
+                added += 1
+            }
+        }
+
+        guard added > 0 else {
+            message = revisited > 0 ? "扫描完成，没有新增歌曲" : "还没有可扫描的文件夹来源"
+            return
+        }
+        save()
+        tracks.sort { $0.dateAdded > $1.dateAdded }
+        message = "扫描完成，重新加入 \(added) 首歌曲"
+    }
+
+    /// 文件夹来源的 URL：优先用保存的书签，旧数据则从已有歌曲路径推导共同父目录
+    private func folderURL(for source: MediaSource) -> URL? {
+        if let data = source.bookmarkData, let url = Self.resolveBookmark(data) {
+            return url
+        }
+        let paths = records
+            .filter { $0.sourceId == source.id }
+            .compactMap { Self.resolveBookmark($0.bookmarkData) }
+            .map { $0.deletingLastPathComponent().standardizedFileURL.path }
+        guard let first = paths.first else { return nil }
+        var common = first
+        for path in paths.dropFirst() {
+            while !path.hasPrefix(common + "/") {
+                guard let slash = common.lastIndex(of: "/") else { return nil }
+                common = String(common[..<slash])
+                if common.isEmpty { return nil }
+            }
+        }
+        return URL(fileURLWithPath: common, isDirectory: true)
     }
 
     func remove(_ track: Track) {
@@ -148,7 +234,7 @@ final class LibraryStore: ObservableObject {
         tracks.filter { $0.sourceId == source.id }.count
     }
 
-    private func makeTrack(id: String, url: URL, bookmark: Data, date: Date, sourceId: String?) async -> Track {
+    private nonisolated static func buildTrack(id: String, url: URL, bookmark: Data, date: Date, sourceId: String?) async -> Track {
         let meta = await MetadataReader.read(url: url)
         return Track(
             id: id,
@@ -168,7 +254,7 @@ final class LibraryStore: ObservableObject {
         )
     }
 
-    private func resolve(_ data: Data) -> URL? {
+    private nonisolated static func resolveBookmark(_ data: Data) -> URL? {
         var stale = false
         return try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
     }
