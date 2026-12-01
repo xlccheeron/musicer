@@ -154,6 +154,7 @@ CrossfadePlayer ◄── queue / currentTrack / seek / 音量
 - 盘面 15 秒一圈；唱臂停在 2 点钟方向落针，暂停时抬起、恢复时落回。
 - 角度来自 `CrossfadePlayer.spinElapsed`，由播放页的 `TimelineView` 每帧推进；播放器内部校验时间戳单调递增，**暂停的那段时间不会被一次性算进去**，所以唱片不会猛转一下。
 - `spinElapsed` **刻意不是 `@Published`**（见性能实践）。
+- 唱臂抬起/落回由 `withAnimation` 驱动，**抬起必须同步写在 `onChange` 闭包里**：只有处在 SwiftUI 的更新事务中 `withAnimation` 才会产生插值；把它挪进 `Task` 异步执行会脱离事务，动画退化成瞬间跳变（表现为「切歌时唱臂硬切」）。切歌触发源用 `player.currentTrack?.id`（`@Published` 派生，必然触发），切歌时取消上一个延迟任务，避免连续切歌让两个回调交错、反复重启同一段动画。
 
 ### 7. 封面取色主题
 
@@ -166,7 +167,12 @@ CrossfadePlayer ◄── queue / currentTrack / seek / 音量
 - **跟手**：`DragGesture` 的 `translation` 直接驱动最外层的 `.offset(y:)`，1:1 跟手；向上回拖时同样跟随回弹。跟手阶段显式 `.animation(nil, value: dismissDrag)`，杜绝任何隐式插值。
 - **判定**：距离阈值 `min(max(页高 × 0.14, 70), 140)`（约 122pt）→ 匀速或减速滑一段距离即收起；峰值速度 > 900pt/s 且位移 > 20pt → 手指明显加速的甩动也收起；否则 spring 回弹。
 - **收起动画**：**页面自己从手指离开的位置继续下滑出屏幕**（0.22s easeOut），滑出后才把 `expanded` 置 false。早先依赖外层 `.transition(.move(edge: .bottom))` 会导致内容先跳回顶部再滑出——那是肉眼可见的「抽搐」，根因是 SwiftUI 的 transition 从**布局位置**插值、忽略了 offset。
+- **收起的收尾要用状态标记，不能用浮点比较**：动画完成回调里判断「是否仍是这次收起」时，若写 `settledDismissOffset == destination`，插值最终值不保证与目标严格相等，守卫会误拦 → 播放页停在屏幕外、**迷你播放器也不会出现**（因为 `expanded` 仍是 true）。因此用 `@State isDismissing` 标记，并在新手势开始时把它置 false；同时保留一个超时兜底，防止动画回调被中断时永远收不起来。
 - **性能**：位移加在**最外层**而非内容 VStack 上，手势期间只做 transform，整棵子树不再每帧重新布局。
+
+> **动画要用完成回调收尾，不要用 `sleep` 猜时长。** 收起时如果「动画 0.22s + sleep 0.22s 后切状态」，视图很可能在动画播完前被移除，动画被打断——SwiftUI 的动画采样器会抛出
+> `Invalid sample ... with time 0.0 > last time 0.0167`（Fault，SwiftUICore / Invalid Configuration）。
+> 正确写法是 `withAnimation(_:completionCriteria:_:completion:)`，在 `completion` 里再切状态；同理，被动更新的属性（唱片角度、唱臂抬起）要用 `.animation(nil, value:)` 明确关闭隐式插值。
 
 ### 9. 高刷适配（1Hz～120Hz）
 
@@ -182,6 +188,18 @@ CrossfadePlayer ◄── queue / currentTrack / seek / 音量
 ### 11. 标签栏「只显示图标」
 
 SwiftUI 不会在运行时重新求值 `tabItem` 的内容，而给 `TabView` 加 `.id(...)` 强制重建又会让每个 tab 的导航栈被重置。于是直接操作 `UITabBar`：清空 `item.title`（文字彻底不参与布局）+ 把 `UITabBarAppearance` 的标题文字色设为透明（双保险）。SwiftUI 端始终保持 `Label`，保证冷启动与运行时切换的图标位置完全一致。
+
+### 12. 锁屏与控制中心的切歌控制
+
+这一项有两个坑，缺一不可：
+
+1. **`MPRemoteCommand.isEnabled` 默认是 false**。即使注册了 `nextTrackCommand` / `previousTrackCommand` 的处理逻辑，只要不显式 `isEnabled = true`，锁屏与控制中心就不会显示 ⏮ / ⏭。
+2. **`skipForward` / `skipBackward` 默认语义是「快进 / 快退 N 秒」**。只要 `preferredIntervals` 非空，系统就会把它们渲染成带数字的 ⏩15s / ⏪15s 按钮，按下去只是 `seek ±15`——即使 ⏮ / ⏭ 已经启用，用户看到的仍是「只有 15 秒快进快退」。因此必须：
+   - 清空 `preferredIntervals`（系统不再渲染 15 秒快进按钮）；
+   - 把这两个命令的处理器改成切歌，让图标与行为一致。
+   - iOS **没有公开的 `skipForwardPreference` 属性**（SDK 头文件里不存在），无法直接声明「按切歌处理」，只能用「清空间隔 + 处理器切歌」对齐。
+
+另外：iOS 的按钮可用性用「手动下一首在末尾会回到第一首」判断（队列里不止一首就还有下一首），而不是按自动播放结束判断；`nowPlayingInfo` 里补上 `MPNowPlayingInfoPropertyPlaybackQueueIndex` / `PlaybackQueueCount`，系统才知道当前曲目在队列中的位置。
 
 ---
 
@@ -251,3 +269,4 @@ xcodebuild -project Musicer.xcodeproj -scheme Musicer \
 - 模拟器中 **SwiftUI 的 `DragGesture` 对注入的鼠标拖拽不响应**（UIKit 的 `UICollectionView` 滚动可以），因此「跟手」类交互只能在真机验证。
 - 用 macOS 录制 iPhone 镜像得到的视频会**周期性掉帧**（每 0.2 秒固定掉 1 帧，页面完全静止时同样如此），那是录制链路的编码问题，不是 App 掉帧——判断前请先确认静止段是否也在掉。
 - `xcrun simctl spawn booted defaults write <bundleid> <key>` 写的是设备全局偏好域，与 App 容器内的 plist 不同步，且 App 启动后会用自己的值覆盖回去；改 App 设置请走 App 自身界面或直接改容器内的 plist。
+- **模拟器上可能出现 Metal 报错**：`Unable to open mach-O at path: /Library/Caches/com.apple.xbs/Binaries/RenderBox/install/.../RenderBox.framework/default.metallib  Error:2`。这是 Xcode 工具链/模拟器运行时的问题——iOS 18.6 运行时的 RenderBox 着色器库要从 Xcode 的 `xbs` 缓存取，而该缓存目录在部分环境下没有预热（`default.metallib` 本身在运行时里是存在的）。**真机不会出现**（真机用系统内置的 RenderBox），App 功能与布局也不受影响，最多是新材质（玻璃标签栏、`.ultraThinMaterial`）降级渲染。可尝试重建缓存（重启 Xcode / 重新构建安装）或升级到更新的 Xcode 与配套运行时。

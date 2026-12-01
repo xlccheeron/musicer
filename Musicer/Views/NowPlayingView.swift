@@ -11,6 +11,9 @@ struct NowPlayingView: View {
     @GestureState private var interactiveDismissOffset: CGFloat = 0
     /// 手指离开后使用这一偏移继续惯性滑动或弹簧回弹。
     @State private var settledDismissOffset: CGFloat?
+    /// 收起流程进行中：用于区分「这次收起是否仍然有效」，
+    /// 避免用浮点值比较来判断而误把收起拦下
+    @State private var isDismissing = false
     @State private var settleTask: Task<Void, Never>?
     /// 音质详情弹窗
     @State private var showingQuality = false
@@ -187,6 +190,8 @@ struct NowPlayingView: View {
                 // 新手势可以随时打断回弹，立即重新贴住手指。
                 guard settledDismissOffset != nil else { return }
                 settleTask?.cancel()
+                // 打断进行中的收起：这一次的收尾不再生效
+                isDismissing = false
                 var transaction = Transaction()
                 transaction.animation = nil
                 withTransaction(transaction) { settledDismissOffset = nil }
@@ -245,16 +250,33 @@ struct NowPlayingView: View {
         let destination = pageHeight + 96
         let remaining = max(1, destination - offset)
         let duration = min(0.34, max(0.16, remaining / max(900, velocity)))
+        isDismissing = true
         settleTask = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: duration)) {
+            // 用动画完成回调，而不是「sleep 猜时长」：动画自然播完再收起播放页，
+            // 否则视图会在动画播到一半时被移除，动画被打断，
+            // SwiftUI 的动画采样器会抛出「Invalid sample」告警。
+            withAnimation(.easeOut(duration: duration), completionCriteria: .logicallyComplete) {
                 settledDismissOffset = destination
+            } completion: {
+                finishDismissal()
             }
-            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            player.expanded = false
+            // 兜底：动画回调在被打断时可能不触发，超时后同样收起，
+            // 否则播放页会停在屏幕外、迷你播放器也不会出现。
+            try? await Task.sleep(nanoseconds: UInt64((duration + 0.25) * 1_000_000_000))
+            finishDismissal()
         }
+    }
+
+    /// 收起流程收尾：收起播放页、恢复迷你播放器。
+    /// 用状态标记判断「是否仍是这一次收起」——不能拿浮点值和目标值比较，
+    /// 动画插值的最终结果不保证与目标严格相等，否则会误判并把收起拦下，
+    /// 结果就是播放页停在屏幕外、迷你播放器也不出现。
+    private func finishDismissal() {
+        guard isDismissing else { return }
+        isDismissing = false
+        player.expanded = false
     }
 
     private func returnToRest(from offset: CGFloat, velocity: CGFloat) {
@@ -263,19 +285,21 @@ struct NowPlayingView: View {
         settleTask = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled else { return }
+            // 同样等动画自己结束再把偏移归零，避免中途打断弹簧动画
             withAnimation(
                 .interpolatingSpring(
                     mass: 0.82,
                     stiffness: 330,
                     damping: 34,
                     initialVelocity: initialVelocity
-                )
+                ),
+                completionCriteria: .logicallyComplete
             ) {
                 settledDismissOffset = 0
+            } completion: {
+                guard !Task.isCancelled else { return }
+                settledDismissOffset = nil
             }
-            try? await Task.sleep(nanoseconds: 550_000_000)
-            guard !Task.isCancelled else { return }
-            settledDismissOffset = nil
         }
     }
 
@@ -822,6 +846,8 @@ private struct SpinningRecord: View {
                     // 只有真实需要更新的两层放在高刷时间线中。
                     ArtworkView(data: track.artworkData, size: size, radius: size / 2, cacheKey: track.id)
                         .rotationEffect(.degrees(angle))
+                        // 角度由 TimelineView 逐帧给出，不需要隐式插值
+                        .animation(nil, value: angle)
                     rotatingHighlight(angle: angle)
                 }
                 .onChange(of: date) { _, new in
@@ -868,6 +894,7 @@ private struct SpinningRecord: View {
             )
             .blendMode(.plusLighter)
             .rotationEffect(.degrees(angle))
+            .animation(nil, value: angle)
             .allowsHitTesting(false)
     }
 }
@@ -881,6 +908,10 @@ private struct TonearmView: View {
 
     /// 0 = 落针，1 = 抬起停放
     @State private var lift: Double = 0
+    /// 切歌时「抬起 → 落回」的两段动画任务：切歌会取消上一个任务，
+    /// 避免两个延迟回调交错执行、反复重启同一段旋转动画
+    /// （那会让 SwiftUI 的动画采样时间倒退，抛出 Invalid sample 告警）。
+    @State private var liftTask: Task<Void, Never>?
 
     var body: some View {
         GeometryReader { geo in
@@ -955,25 +986,37 @@ private struct TonearmView: View {
                 .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
             }
             // 围绕支点转动：抬起时逆时针转到水平停放
+            // 注意：这里不能加 `.animation(nil, value: lift)`——
+            // 该修饰符的优先级高于 withAnimation，会把唱臂的显式动画一起禁掉，
+            // 表现为「切歌时唱臂硬切」。lift 的变化本来就总是由 withAnimation 驱动。
             .rotationEffect(.degrees(parkAngle * lift), anchor: UnitPoint(x: pivot.x / disc, y: pivot.y / disc))
         }
         .onAppear { lift = player.isPlaying ? 0 : 1 }
         .onChange(of: player.isPlaying) { _, playing in
             // 播放 → 落针；暂停 → 抬起
+            liftTask?.cancel()
             withAnimation(.easeInOut(duration: 0.38)) {
                 lift = playing ? 0 : 1
             }
         }
-        .onChange(of: trackId) { _, _ in
-            // 切歌：唱臂抬起再落回
-            guard player.isPlaying else { return }
+        // 切歌：唱臂抬起再落回。
+        // 直接订阅播放器的 @Published 曲目变化（比视图参数更可靠），并手动取消上一个任务，
+        // 避免连续切歌时两个延迟回调交错、把同一段旋转动画反复重启。
+        .onChange(of: player.currentTrack?.id) { _, newId in
+            liftTask?.cancel()
+            // 抬起必须同步写在 onChange 闭包内：只有处在 SwiftUI 的更新事务中，
+            // withAnimation 才会产生插值；放进 Task 异步执行会脱离事务，
+            // 动画退化成瞬间跳变（表现为「唱臂硬切」）。
             withAnimation(.easeInOut(duration: 0.26)) { lift = 1 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            liftTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 280_000_000)
+                guard !Task.isCancelled else { return }
                 // 期间若已暂停，则保持抬起，不要落回唱片
                 guard player.isPlaying else { return }
                 withAnimation(.easeInOut(duration: 0.30)) { lift = 0 }
             }
         }
+        .onDisappear { liftTask?.cancel() }
     }
 }
 

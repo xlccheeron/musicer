@@ -69,7 +69,11 @@ final class CrossfadePlayer: ObservableObject {
     /// 音频被系统打断或设备断开时的提示
     @Published private(set) var interruptionMessage: String?
     @Published var queue: [Track] = [] {
-        didSet { updateNowPlaying() }
+        didSet {
+            updateNowPlaying()
+            // 队列变化会影响「下一首」是否可用
+            updateRemoteCommandAvailability()
+        }
     }
 
     private final class Deck: @unchecked Sendable {
@@ -257,6 +261,8 @@ final class CrossfadePlayer: ObservableObject {
         progress = 0
         activeIndex = 1 - outgoingIndex
         updateNowPlaying()
+        // 切歌后同步「上一首 / 下一首」按钮的可用性
+        updateRemoteCommandAvailability()
 
         let seconds = settings.crossfadeSeconds
         guard seconds > 0 else {
@@ -416,23 +422,35 @@ final class CrossfadePlayer: ObservableObject {
             Task { @MainActor in self?.previous() }
             return .success
         }
+        // 必须显式启用：MPRemoteCommand 的 isEnabled 默认是 false，
+        // 不启用的话锁屏与控制中心只显示 15 秒快进快退，⏮ / ⏭ 切歌按钮不会出现。
+        center.nextTrackCommand.isEnabled = true
+        center.previousTrackCommand.isEnabled = true
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             Task { @MainActor in self?.seek(to: event.positionTime) }
             return .success
         }
 
-        // 快进 / 快退（15 秒）
-        center.skipForwardCommand.preferredIntervals = [15]
-        center.skipForwardCommand.addTarget { [weak self] event in
-            guard let self, let event = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
-            Task { @MainActor in self.seek(to: self.progress + event.interval) }
+        // 锁屏 / 控制中心的「快进 / 快退」按钮适配为系统切歌。
+        // MPRemoteCommand 的 skipForward / skipBackward 默认语义是「快进 / 快退 N 秒」：
+        // 只要 preferredIntervals 非空，系统就会把它们渲染成带数字的快进按钮，
+        // 按下去也只是 seek ±15 秒，切歌按钮反而不出现。
+        // 这里清空 preferredIntervals（系统不再渲染 15 秒快进），
+        // 并把两个命令的处理器改成切歌，保证图标与行为一致。
+        // 注意：iOS 没有公开的 skipForwardPreference 属性，无法直接声明「按切歌处理」，
+        // 只能靠「清空间隔 + 处理器切歌」来对齐。
+        center.skipForwardCommand.preferredIntervals = []
+        center.skipBackwardCommand.preferredIntervals = []
+        center.skipForwardCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.hasNextTrack else { return }
+                self.next()
+            }
             return .success
         }
-        center.skipBackwardCommand.preferredIntervals = [15]
-        center.skipBackwardCommand.addTarget { [weak self] event in
-            guard let self, let event = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
-            Task { @MainActor in self.seek(to: self.progress - event.interval) }
+        center.skipBackwardCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.previous() }
             return .success
         }
 
@@ -449,9 +467,21 @@ final class CrossfadePlayer: ObservableObject {
     /// 是否还有下一首（远程指令用）
     private var hasNextTrack: Bool {
         guard let currentTrack, !queue.isEmpty else { return false }
-        if repeatMode == .one { return true }
-        guard let index = queue.firstIndex(where: { $0.id == currentTrack.id }) else { return queue.count > 1 }
-        return index < queue.count - 1 || repeatMode == .all
+        // 手动「下一首」在列表末尾会回到第一首（循环），因此只要队列里不止一首就还有下一首；
+        // 单曲循环时下一首就是当前这首。
+        if queue.count > 1 { return true }
+        return repeatMode == .one
+    }
+
+    /// 同步远端命令的可用性：没有下一首时把「下一首」按钮置灰
+    private func updateRemoteCommandAvailability() {
+        let center = MPRemoteCommandCenter.shared()
+        center.nextTrackCommand.isEnabled = hasNextTrack
+        center.previousTrackCommand.isEnabled = currentTrack != nil
+        // skip 命令在系统里就是 ⏭ / ⏮ 的呈现载体，启用状态必须与上面保持一致，
+        // 否则会出现「切歌按钮存在但按下无反应」的情况。
+        center.skipForwardCommand.isEnabled = hasNextTrack
+        center.skipBackwardCommand.isEnabled = currentTrack != nil
     }
 
     private var hasAutomaticNextTrack: Bool {
@@ -480,6 +510,12 @@ final class CrossfadePlayer: ObservableObject {
         if let artwork = track.artwork {
             let image = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
             info[MPMediaItemPropertyArtwork] = image
+        }
+        // 告知系统当前曲目在队列中的位置：锁屏与控制中心据此呈现「正在播放」列表，
+        // 也是 ⏮ / ⏭ 切歌按钮正常工作的前提之一。
+        if let index = queue.firstIndex(where: { $0.id == track.id }) {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = index
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = queue.count
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
