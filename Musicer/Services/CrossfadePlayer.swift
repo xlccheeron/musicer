@@ -2,11 +2,26 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 
+/// 高频播放进度与播放器的结构状态分离。
+///
+/// 资料库、搜索、导航等页面只关心曲目与播放状态；若把进度直接发布在
+/// `CrossfadePlayer` 上，每 0.2 秒都会让整棵界面树失效。这个独立对象只由
+/// 进度条、歌词等局部视图观察。
+@MainActor
+final class PlaybackProgress: ObservableObject {
+    @Published fileprivate(set) var seconds: Double = 0
+}
+
 @MainActor
 final class CrossfadePlayer: ObservableObject {
     @Published private(set) var currentTrack: Track?
     @Published private(set) var isPlaying = false
-    @Published var progress: Double = 0
+    /// 仅供进度相关子视图订阅，避免把 5Hz 更新扩散到整个 App。
+    let progressState = PlaybackProgress()
+    var progress: Double {
+        get { progressState.seconds }
+        set { progressState.seconds = newValue.isFinite ? max(0, newValue) : 0 }
+    }
     @Published var volume: Float = 1 {
         didSet {
             guard fadeTimer == nil else { return }
@@ -18,6 +33,15 @@ final class CrossfadePlayer: ObservableObject {
     /// 每帧重新求值，与下滑手势的每帧刷新叠加后出现掉帧。播放页用 TimelineView
     /// 自己按帧重绘角度，这里只作为数据来源。
     private(set) var spinElapsed: TimeInterval = 0
+
+    /// 实时播放位置（秒）：供歌词滚轮在本地按帧刷新。
+    /// 同样刻意不发布——`progress` 每 0.2 秒更新一次，直接用它会让歌词一跳一跳；
+    /// 这里按需实时读取，只影响读取它的那个视图。
+    var liveProgress: TimeInterval {
+        let seconds = active.player.currentTime().seconds
+        guard seconds.isFinite else { return progress }
+        return max(0, seconds)
+    }
     /// 旋转计时基准
     private var spinLastTick: Date?
 
@@ -89,8 +113,9 @@ final class CrossfadePlayer: ObservableObject {
     // MARK: - 播放控制
 
     func play(_ track: Track) {
-        guard track.id != currentTrack?.id || !isPlaying else {
-            toggle()
+        if track.id == currentTrack?.id {
+            // 再次点按同一首歌时保持系统播放器语义：播放中才暂停，暂停则原位继续。
+            if isPlaying { pause() } else { resume() }
             return
         }
         switchTo(track)
@@ -249,7 +274,7 @@ final class CrossfadePlayer: ObservableObject {
         isPlaying = true
 
         let started = Date()
-        fadeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
             Task { @MainActor in
                 guard let self, self.fadeToken == token else {
                     timer.invalidate()
@@ -267,10 +292,16 @@ final class CrossfadePlayer: ObservableObject {
                 }
             }
         }
+        // 默认模式会在滚动、拖动时暂停，导致听感上的淡变停顿；common mode 保证音量曲线连续。
+        RunLoop.main.add(timer, forMode: .common)
+        fadeTimer = timer
     }
 
     deinit {
         fadeTimer?.invalidate()
+        for (deck, token) in zip(decks, timeTokens) {
+            deck.player.removeTimeObserver(token)
+        }
         if let endToken { NotificationCenter.default.removeObserver(endToken) }
         if let interruptionToken { NotificationCenter.default.removeObserver(interruptionToken) }
         if let routeToken { NotificationCenter.default.removeObserver(routeToken) }
@@ -292,6 +323,7 @@ final class CrossfadePlayer: ObservableObject {
                 Task { @MainActor in
                     guard let self, deck === self.active else { return }
                     self.progress = time.seconds
+                    self.crossfadeBeforeEndIfNeeded(at: time.seconds)
                 }
             }
             timeTokens.append(token)
@@ -342,6 +374,20 @@ final class CrossfadePlayer: ObservableObject {
                 self.interruptionMessage = "音频设备已断开，已暂停"
             }
         }
+    }
+
+    /// 真正的交叉淡化需要在当前曲结束前启动下一 Deck，而不是等到结束通知后才淡入。
+    private func crossfadeBeforeEndIfNeeded(at time: TimeInterval) {
+        guard isPlaying,
+              settings.crossfadeSeconds > 0,
+              repeatMode != .one,
+              let currentTrack,
+              currentTrack.duration.isFinite,
+              currentTrack.duration > settings.crossfadeSeconds,
+              hasAutomaticNextTrack else { return }
+        let trigger = currentTrack.duration - settings.crossfadeSeconds
+        guard time >= trigger else { return }
+        next(auto: true)
     }
 
     private func installRemoteCommands() {
@@ -405,6 +451,13 @@ final class CrossfadePlayer: ObservableObject {
         guard let currentTrack, !queue.isEmpty else { return false }
         if repeatMode == .one { return true }
         guard let index = queue.firstIndex(where: { $0.id == currentTrack.id }) else { return queue.count > 1 }
+        return index < queue.count - 1 || repeatMode == .all
+    }
+
+    private var hasAutomaticNextTrack: Bool {
+        guard let currentTrack, !queue.isEmpty else { return false }
+        guard let index = queue.firstIndex(where: { $0.id == currentTrack.id }) else { return false }
+        // 随机模式只决定候选曲，不能绕过「关闭循环时最后一首结束」的语义。
         return index < queue.count - 1 || repeatMode == .all
     }
 

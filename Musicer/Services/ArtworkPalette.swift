@@ -10,11 +10,12 @@ enum ArtworkPalette {
         var vivid: UIColor
     }
 
-    private static var cache: [Int: Palette] = [:]
+    private static var cache: [String: Palette] = [:]
 
-    static func palette(from data: Data?) -> Palette? {
+    /// `cacheKey` 应使用曲目 ID。只有没有稳定标识的旧调用才退回 Data 哈希。
+    static func palette(from data: Data?, cacheKey: String? = nil) -> Palette? {
         guard let data else { return nil }
-        let key = data.hashValue
+        let key = cacheKey ?? "artwork-\(data.hashValue)"
         if let cached = cache[key] { return cached }
         guard let result = compute(from: data) else { return nil }
         cache[key] = result
@@ -22,8 +23,8 @@ enum ArtworkPalette {
     }
 
     /// 供 SwiftUI 使用的强调色
-    static func accent(from data: Data?) -> Color? {
-        guard let palette = palette(from: data) else { return nil }
+    static func accent(from data: Data?, cacheKey: String? = nil) -> Color? {
+        guard let palette = palette(from: data, cacheKey: cacheKey) else { return nil }
         return Color(uiColor: palette.vivid)
     }
 

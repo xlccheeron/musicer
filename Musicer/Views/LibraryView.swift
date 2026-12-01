@@ -26,18 +26,24 @@ struct LibraryView: View {
     }
 
     private var albums: [AlbumGroup] {
-        let grouped = Dictionary(grouping: library.tracks) { $0.album }
-        return grouped.map { name, tracks in
+        // 同名专辑在不同艺术家名下是不同实体，不能只按专辑名合并。
+        let grouped = Dictionary(grouping: library.tracks) { "\($0.artist)\u{1F}\($0.album)" }
+        return grouped.map { _, tracks in
             // 分组本身无序，固定取标题字母序最前的一首作代表，避免副标题/封面每次刷新跳变
             let representative = tracks.min { isTrackBefore($0, $1) }
             return AlbumGroup(
-                name: name,
+                id: "\(representative?.artist ?? "")\u{1F}\(representative?.album ?? "")",
+                name: representative?.album ?? "",
                 artist: representative?.artist ?? "",
                 artwork: representative?.artworkData,
                 count: tracks.count
             )
         }
-        .sorted { isAlphabeticallyBefore($0.name, $1.name) }
+        .sorted {
+            $0.name == $1.name
+                ? isAlphabeticallyBefore($0.artist, $1.artist)
+                : isAlphabeticallyBefore($0.name, $1.name)
+        }
     }
 
     private var artists: [ArtistGroup] {
@@ -108,7 +114,7 @@ struct LibraryView: View {
                             ForEach(Array(library.tracks.prefix(10))) { track in
                                 Button { player.play(track) } label: {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        ArtworkView(data: track.artworkData, size: 140, radius: 10)
+                                        ArtworkView(data: track.artworkData, size: 140, radius: 10, cacheKey: track.id)
                                         Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                         Text(track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
@@ -139,9 +145,9 @@ struct LibraryView: View {
                     Section("专辑") {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(alignment: .top, spacing: 16) {
-                                ForEach(albums, id: \.name) { album in
+                                ForEach(albums) { album in
                                     VStack(alignment: .leading, spacing: 8) {
-                                        ArtworkView(data: album.artwork, size: 140, radius: 10)
+                                        ArtworkView(data: album.artwork, size: 140, radius: 10, cacheKey: album.id)
                                         Text(album.name).font(.subheadline.weight(.medium)).lineLimit(1)
                                         Text("\(album.artist) · \(album.count) 首").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
@@ -178,7 +184,8 @@ struct LibraryView: View {
     }
 }
 
-private struct AlbumGroup {
+private struct AlbumGroup: Identifiable {
+    let id: String
     let name: String
     let artist: String
     let artwork: Data?

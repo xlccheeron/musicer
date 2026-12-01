@@ -39,14 +39,26 @@ extension View {
 @MainActor
 final class ArtworkCache {
     static let shared = ArtworkCache()
-    private var images: [Int: UIImage] = [:]
+    /// `NSCache` 会在内存紧张时自行释放；不能为整个资料库无限保留解码后的大图。
+    private let images = NSCache<NSString, UIImage>()
 
-    func image(for data: Data?) -> UIImage? {
+    private init() {
+        images.countLimit = 80
+        images.totalCostLimit = 80 * 1024 * 1024
+    }
+
+    /// 调用方应传入稳定的歌曲 / 专辑标识。
+    /// 不能在 60/120Hz 渲染路径中用 `Data.hashValue` 作键——那会反复遍历封面二进制。
+    func image(for data: Data?, key: String?) -> UIImage? {
         guard let data else { return nil }
-        let key = data.hashValue
-        if let cached = images[key] { return cached }
+        let cacheKey = key ?? "artwork-\(data.hashValue)"
+        let nsKey = cacheKey as NSString
+        if let cached = images.object(forKey: nsKey) { return cached }
         let image = UIImage(data: data)
-        images[key] = image
+        if let image {
+            let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+            images.setObject(image, forKey: nsKey, cost: max(1, cost))
+        }
         return image
     }
 }
@@ -55,10 +67,12 @@ struct ArtworkView: View {
     let data: Data?
     let size: CGFloat
     var radius: CGFloat = 7
+    /// 传入曲目或专辑的稳定 ID，避免对原始封面数据反复哈希。
+    var cacheKey: String? = nil
 
     var body: some View {
         ZStack {
-            if let image = ArtworkCache.shared.image(for: data) {
+            if let image = ArtworkCache.shared.image(for: data, key: cacheKey) {
                 Image(uiImage: image)
                     .resizable()
                     .frame(width: size, height: size)
@@ -83,7 +97,7 @@ struct TrackRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ArtworkView(data: track.artworkData, size: 46)
+            ArtworkView(data: track.artworkData, size: 46, cacheKey: track.id)
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.body)
@@ -244,7 +258,7 @@ struct MiniPlayer: View {
         Group {
             if let track = player.currentTrack {
                 HStack(spacing: 10) {
-                    ArtworkView(data: track.artworkData, size: 42, radius: 5)
+                    ArtworkView(data: track.artworkData, size: 42, radius: 5, cacheKey: track.id)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text(track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)

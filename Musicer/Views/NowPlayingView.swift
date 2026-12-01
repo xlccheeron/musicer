@@ -7,10 +7,11 @@ struct NowPlayingView: View {
     @State private var artworkMode: ArtworkMode = .cover
     @State private var showQueue = false
     @State private var page: MusicPage?
-    /// 下滑收起时的跟手位移
-    @State private var dismissDrag: CGFloat = 0
-    /// 本次手势中出现过的最大下滑速度（pt/s），用于识别手指明显加速的甩动
-    @State private var dismissPeakVelocity: CGFloat = 0
+    /// 拖动状态只驱动最外层 transform；它不进入播放器的全局状态，也不触发布局动画。
+    @GestureState private var interactiveDismissOffset: CGFloat = 0
+    /// 手指离开后使用这一偏移继续惯性滑动或弹簧回弹。
+    @State private var settledDismissOffset: CGFloat?
+    @State private var settleTask: Task<Void, Never>?
     /// 音质详情弹窗
     @State private var showingQuality = false
 
@@ -21,12 +22,16 @@ struct NowPlayingView: View {
     private var track: Track? { player.currentTrack }
 
     private var palette: ArtworkPalette.Palette? {
-        ArtworkPalette.palette(from: track?.artworkData)
+        ArtworkPalette.palette(from: track?.artworkData, cacheKey: track?.id)
     }
 
     private var tintColor: Color {
         if let palette { return Color(uiColor: palette.vivid) }
         return settings.accentColor(for: track)
+    }
+
+    private var dismissOffset: CGFloat {
+        settledDismissOffset ?? interactiveDismissOffset
     }
 
     var body: some View {
@@ -69,7 +74,12 @@ struct NowPlayingView: View {
                         if let message = player.interruptionMessage {
                             interruptionHint(message, scale: s)
                         }
-                        progressSection(track, scale: s)
+                        PlaybackProgressSection(
+                            track: track,
+                            scale: s,
+                            progress: player.progressState,
+                            showingQuality: $showingQuality
+                        )
                         transportControls(scale: s)
                         volumeRow(scale: s)
                         bottomRow(scale: s)
@@ -77,23 +87,24 @@ struct NowPlayingView: View {
                     .padding(.horizontal, 26)
                     .padding(.top, 52 * s)   // 让横条落在状态栏下方的紫色区域
                     .padding(.bottom, 8 * s)
-                    // 抽屉式整体跟手下移：横条/封面/控件一起联动
-                    .offset(y: dismissDrag)
-                    // 跟手阶段不走任何隐式动画，避免逐帧刷新被插值造成抽搐
-                    .animation(nil, value: dismissDrag)
                 } else {
                     emptyState
                 }
-                if showingQuality, let track {
-                    QualityDetailOverlay(track: track) { showingQuality = false }
-                }
+            }
+            // 抽屉式整体跟手下移：位移作用在最外层，只做变换，
+            // 避免每一帧都让整棵子树重新布局（这是滑动掉帧的主要来源）。
+            .offset(y: dismissOffset)
+
+            // 音质详情弹窗不受页面位移影响
+            if showingQuality, let track {
+                QualityDetailOverlay(track: track) { showingQuality = false }
             }
         }
         .preferredColorScheme(.dark)
         .onAppear {
             #if DEBUG
             if let drag = ProcessInfo.processInfo.environment["MUSICER_SAMPLE_DRAG"], let value = Double(drag) {
-                dismissDrag = value
+                settledDismissOffset = value
             }
             if ProcessInfo.processInfo.environment["MUSICER_SAMPLE_LYRICS"] == "1" {
                 artworkMode = .lyrics
@@ -105,6 +116,7 @@ struct NowPlayingView: View {
             }
             #endif
         }
+        .onDisappear { settleTask?.cancel() }
         .sheet(isPresented: $showQueue) {
             QueueSheet()
                 .presentationDetents([.medium, .large])
@@ -129,7 +141,7 @@ struct NowPlayingView: View {
     private func backgroundView(_ geo: GeometryProxy) -> some View {
         ZStack {
             Color.black
-            if let image = ArtworkCache.shared.image(for: track?.artworkData) {
+            if let image = ArtworkCache.shared.image(for: track?.artworkData, key: track?.id) {
                 Image(uiImage: image)
                     .resizable()
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -162,30 +174,40 @@ struct NowPlayingView: View {
         min(geo.size.width - 52 * s, geo.size.height * 0.5 * s)
     }
 
-    /// 顶部横条 / 封面 / 歌词顶栏下滑：跟手移动，滑过一段距离或明显加速即收起。
-    /// 手势期间不做任何隐式动画，保证逐帧跟手、不抽搐。
+    /// 顶部横条 / 封面 / 歌词顶栏下滑。
+    /// `.updating` 直接将 UIKit 手势采样的位移写入 `@GestureState`，拖动阶段仅发生
+    /// GPU transform：手指移动多少，页面就移动多少。
     private func dismissGesture(pageHeight: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                // 记录本次手势出现过的最大下滑速度（系统给出的甩动速度，pt/s）
-                dismissPeakVelocity = max(dismissPeakVelocity, value.velocity.height)
-                // 完全跟手：手指移动多少，页面就下移多少（向上回拖时同样跟随回弹）
-                dismissDrag = max(0, value.translation.height)
+        DragGesture(minimumDistance: 3)
+            .updating($interactiveDismissOffset) { value, state, transaction in
+                transaction.animation = nil
+                state = max(0, value.translation.height)
+            }
+            .onChanged { _ in
+                // 新手势可以随时打断回弹，立即重新贴住手指。
+                guard settledDismissOffset != nil else { return }
+                settleTask?.cancel()
+                var transaction = Transaction()
+                transaction.animation = nil
+                withTransaction(transaction) { settledDismissOffset = nil }
             }
             .onEnded { value in
-                let decision = Self.dismissDecision(
-                    distance: value.translation.height,
-                    velocity: dismissPeakVelocity,
+                let distance = max(0, value.translation.height)
+                let projectedDistance = max(distance, value.predictedEndTranslation.height)
+                switch Self.dismissDecision(
+                    distance: distance,
+                    projectedDistance: projectedDistance,
+                    velocity: value.velocity.height,
                     pageHeight: pageHeight
-                )
-                dismissPeakVelocity = 0
-                switch decision {
+                ) {
                 case .dismiss:
-                    // 保留当前位移：页面从现在的位置直接滑出，
-                    // 不先归零（否则会先弹回顶部再收起，出现明显抽搐）。
-                    withAnimation(.easeInOut(duration: 0.26)) { player.expanded = false }
+                    continueDismissal(
+                        from: distance,
+                        velocity: max(0, value.velocity.height),
+                        pageHeight: pageHeight
+                    )
                 case .cancel:
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { dismissDrag = 0 }
+                    returnToRest(from: distance, velocity: min(0, value.velocity.height))
                 }
             }
     }
@@ -196,15 +218,65 @@ struct NowPlayingView: View {
         case cancel
     }
 
-    /// 判定规则：
-    /// - 累计下滑距离超过阈值（匀速或减速滑一段距离）→ 收起；
-    /// - 甩动速度明显（手指加速滑动）→ 收起；
-    /// - 其余情况松手回弹。
-    static func dismissDecision(distance: CGFloat, velocity: CGFloat, pageHeight: CGFloat) -> DismissDecision {
+    /// 判定使用系统预测的减速终点：短而快的下甩能自然完成，慢短拖则弹回。
+    static func dismissDecision(
+        distance: CGFloat,
+        projectedDistance: CGFloat,
+        velocity: CGFloat,
+        pageHeight: CGFloat
+    ) -> DismissDecision {
         let threshold = min(max(pageHeight * 0.14, 70), 140)
-        if distance > threshold { return .dismiss }
-        if velocity > 900, distance > 20 { return .dismiss }
+        if projectedDistance > threshold { return .dismiss }
+        if velocity > 900, distance > 16 { return .dismiss }
         return .cancel
+    }
+
+    /// 手势结束时先无动画地接住最终位置；下一帧才开始惯性动画，避免
+    /// `@GestureState` 自动归零产生一帧回跳。
+    private func beginSettling(from offset: CGFloat) {
+        settleTask?.cancel()
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) { settledDismissOffset = offset }
+    }
+
+    private func continueDismissal(from offset: CGFloat, velocity: CGFloat, pageHeight: CGFloat) {
+        beginSettling(from: offset)
+        let destination = pageHeight + 96
+        let remaining = max(1, destination - offset)
+        let duration = min(0.34, max(0.16, remaining / max(900, velocity)))
+        settleTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: duration)) {
+                settledDismissOffset = destination
+            }
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            player.expanded = false
+        }
+    }
+
+    private func returnToRest(from offset: CGFloat, velocity: CGFloat) {
+        beginSettling(from: offset)
+        let initialVelocity = min(8, max(-8, velocity / max(1, offset)))
+        settleTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(
+                .interpolatingSpring(
+                    mass: 0.82,
+                    stiffness: 330,
+                    damping: 34,
+                    initialVelocity: initialVelocity
+                )
+            ) {
+                settledDismissOffset = 0
+            }
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard !Task.isCancelled else { return }
+            settledDismissOffset = nil
+        }
     }
 
     // MARK: - 封面区域（方形 / 唱片）
@@ -213,7 +285,7 @@ struct NowPlayingView: View {
     private func artworkArea(track: Track, size: CGFloat) -> some View {
         switch settings.playerStyle {
         case .square:
-            ArtworkView(data: track.artworkData, size: size, radius: 16)
+            ArtworkView(data: track.artworkData, size: size, radius: 16, cacheKey: track.id)
                 .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
                 .contentShape(Rectangle())
                 .onTapGesture { showLyrics() }
@@ -264,7 +336,7 @@ struct NowPlayingView: View {
     /// 歌词模式下的顶栏：小封面 + 歌名 + 更多
     private func compactHeader(_ track: Track, pageHeight: CGFloat) -> some View {
         HStack(spacing: 12) {
-            ArtworkView(data: track.artworkData, size: 48, radius: 6)
+            ArtworkView(data: track.artworkData, size: 48, radius: 6, cacheKey: track.id)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     withAnimation(.easeInOut(duration: 0.19)) { artworkMode = .cover }
@@ -320,7 +392,7 @@ struct NowPlayingView: View {
     // MARK: - 歌词区域（铺满主区域）
 
     private func lyricsArea(_ track: Track) -> some View {
-        LyricsView(track: track)
+        LyricsView(track: track, lines: LyricsCache.shared.lines(for: track))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.bottom, 4)
     }
@@ -340,36 +412,6 @@ struct NowPlayingView: View {
         .padding(.vertical, 6)
         .background(.white.opacity(0.14), in: Capsule())
         .padding(.bottom, 10 * s)
-    }
-
-    // MARK: - 进度与音质
-
-    private func progressSection(_ track: Track, scale s: CGFloat) -> some View {
-        VStack(spacing: 8 * s) {
-            SwellSlider(
-                value: Binding(get: { player.progress }, set: { player.seek(to: $0) }),
-                range: 0...max(1, track.duration),
-                tapStep: min(3, max(0.5, track.duration * 0.01))
-            )
-            HStack {
-                Text(timeText(player.progress))
-                Spacer(minLength: 6)
-                // 音质档位徽标：扩大点击范围，点击弹出详情
-                Button { showingQuality = true } label: {
-                    QualityBadgeView(tier: track.qualityTier)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Spacer(minLength: 6)
-                Text("-" + timeText(max(0, track.duration - player.progress)))
-            }
-            .font(.caption)
-            .monospacedDigit()
-            .foregroundStyle(.white.opacity(0.7))
-        }
-        .padding(.bottom, 14 * s)
     }
 
     // MARK: - 传输控制
@@ -459,6 +501,44 @@ struct NowPlayingView: View {
         }
     }
 
+}
+
+/// 只有这个小子树监听播放进度；资料库、搜索、背景和导航不再每 0.2 秒重建。
+private struct PlaybackProgressSection: View {
+    let track: Track
+    let scale: CGFloat
+    @ObservedObject var progress: PlaybackProgress
+    @Binding var showingQuality: Bool
+    @EnvironmentObject private var player: CrossfadePlayer
+
+    var body: some View {
+        let seconds = min(max(0, progress.seconds), max(0, track.duration))
+        VStack(spacing: 8 * scale) {
+            SwellSlider(
+                value: Binding(get: { progress.seconds }, set: { player.seek(to: $0) }),
+                range: 0...max(1, track.duration),
+                tapStep: min(3, max(0.5, track.duration * 0.01))
+            )
+            HStack {
+                Text(timeText(seconds))
+                Spacer(minLength: 6)
+                Button { showingQuality = true } label: {
+                    QualityBadgeView(tier: track.qualityTier)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 6)
+                Text("-" + timeText(max(0, track.duration - seconds)))
+            }
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.7))
+        }
+        .padding(.bottom, 14 * scale)
+    }
+
     private func timeText(_ seconds: Double) -> String {
         guard seconds.isFinite else { return "0:00" }
         let total = Int(seconds)
@@ -468,8 +548,22 @@ struct NowPlayingView: View {
 
 
 /// 铺满主区域的歌词视图（参考 Apple Music）
+@MainActor
+private final class LyricsCache {
+    static let shared = LyricsCache()
+    private var values: [String: [LyricLine]] = [:]
+
+    func lines(for track: Track) -> [LyricLine] {
+        if let cached = values[track.id] { return cached }
+        let parsed = LyricsParser.parse(track.lyricsText)
+        values[track.id] = parsed
+        return parsed
+    }
+}
+
 private struct LyricsView: View {
     let track: Track
+    let lines: [LyricLine]
     @EnvironmentObject private var player: CrossfadePlayer
 
     /// 手动上下翻时显示全部歌词；松开 5 秒后回到当前播放行
@@ -482,16 +576,6 @@ private struct LyricsView: View {
     /// 每一行在"滚轮"上的高度
     private let rowHeight: CGFloat = 62
 
-    private var lines: [LyricLine] { track.lyrics }
-    private var currentIndex: Int? { LyricsParser.index(at: player.progress, in: lines) }
-
-    /// 正常播放时只显示当前行与前后两行
-    private var visibleRange: Range<Int> {
-        if showingAll || lines.isEmpty { return 0..<lines.count }
-        guard let current = currentIndex else { return 0..<lines.count }
-        return max(0, current - 2)..<min(lines.count, current + 3)
-    }
-
     var body: some View {
         Group {
             if lines.isEmpty {
@@ -501,53 +585,54 @@ private struct LyricsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                GeometryReader { geo in
-                    let centerY = geo.size.height / 2
-                    let current = currentIndex ?? 0
+                // 只在实际播放时按屏幕刷新率更新；暂停后不保留空转的 120Hz 时间线。
+                TimelineView(.animation(minimumInterval: nil, paused: !player.isPlaying)) { _ in
+                    let progress = player.liveProgress
+                    let current = LyricsParser.index(at: progress, in: lines) ?? 0
+                    let range = visibleRange(around: current)
+                    // 在下一句到来前平滑推进行高；跨过下一句时偏移恰好归零，避免跳变。
+                    let automaticOffset = showingAll ? 0 : automaticOffset(at: progress, current: current)
+                    GeometryReader { geo in
+                        let centerY = geo.size.height / 2
 
-                    ZStack(alignment: .topLeading) {
-                        // 高亮窗口固定在中央，歌词像贴在滚轮上一样从窗口中穿过
-                        ForEach(Array(visibleRange), id: \.self) { index in
-                            let y = centerY
-                                + CGFloat(index - current) * rowHeight
-                                - rowHeight / 2
-                                - wheelOffset
+                        ZStack(alignment: .topLeading) {
+                            // 高亮窗口固定在中央，歌词像贴在滚轮上一样从窗口中穿过。
+                            ForEach(Array(range), id: \.self) { index in
+                                let y = centerY
+                                    + CGFloat(index - current) * rowHeight
+                                    - rowHeight / 2
+                                    - automaticOffset
+                                    - wheelOffset
 
-                            lyricRow(lines[index], index: index)
-                                .frame(width: geo.size.width - 8, height: rowHeight, alignment: .leading)
-                                .offset(y: y)
-                                // 窗口外的歌词灰度显示
-                                .opacity(opacity(for: index, y: y, centerY: centerY))
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if let time = lines[index].time { player.seek(to: time) }
-                                }
-                                .animation(.easeInOut(duration: 0.30), value: current)
-                                .animation(.easeInOut(duration: 0.30), value: wheelOffset)
+                                lyricRow(lines[index], index: index, current: current, progress: progress)
+                                    .frame(width: geo.size.width - 8, height: rowHeight, alignment: .leading)
+                                    .offset(y: y)
+                                    .opacity(opacity(for: index, y: y, centerY: centerY))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        if let time = lines[index].time { player.seek(to: time) }
+                                    }
+                            }
                         }
-                    }
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-                    .clipped()
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 18)
-                            .onChanged { g in
-                                if !showingAll {
-                                    showingAll = true
-                                    dragStartOffset = wheelOffset
-                                    dragStartY = g.startLocation.y
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                        .clipped()
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 18)
+                                .onChanged { g in
+                                    if !showingAll {
+                                        showingAll = true
+                                        dragStartOffset = wheelOffset
+                                        dragStartY = g.startLocation.y
+                                    }
+                                    returnTask?.cancel()
+                                    // 手指移动多少，歌词就跟着走多少（相对位移）。
+                                    wheelOffset = dragStartOffset - (g.location.y - dragStartY)
                                 }
-                                returnTask?.cancel()
-                                // 手指移动多少，歌词就跟着走多少（相对位移）
-                                wheelOffset = dragStartOffset - (g.location.y - dragStartY)
-                            }
-                            .onEnded { _ in
-                                scheduleReturn()
-                            }
-                    )
-                    .onChange(of: current) { _, _ in
-                        guard !showingAll else { return }
-                        withAnimation(.easeInOut(duration: 0.30)) { wheelOffset = 0 }
+                                .onEnded { _ in
+                                    scheduleReturn()
+                                }
+                        )
                     }
                 }
             }
@@ -564,6 +649,26 @@ private struct LyricsView: View {
         return 0.28
     }
 
+    private func visibleRange(around current: Int) -> Range<Int> {
+        if showingAll || lines.isEmpty { return 0..<lines.count }
+        return max(0, current - 2)..<min(lines.count, current + 3)
+    }
+
+    /// 只在本行将结束前的一小段时间移动到下一行，避免整行歌词突然换位。
+    private func automaticOffset(at progress: TimeInterval, current: Int) -> CGFloat {
+        guard current >= 0,
+              current + 1 < lines.count,
+              let nextTime = lines[current + 1].time else { return 0 }
+        let previousTime = lines[current].time ?? progress
+        let lineDuration = max(0.35, nextTime - previousTime)
+        let transitionDuration = min(0.55, max(0.22, lineDuration * 0.22))
+        let transitionStart = nextTime - transitionDuration
+        let fraction = min(1, max(0, (progress - transitionStart) / transitionDuration))
+        // smoothstep: 开头与结尾速度为零，视觉上比线性位移更接近原生歌词滚动。
+        let eased = fraction * fraction * (3 - 2 * fraction)
+        return rowHeight * eased
+    }
+
     private func scheduleReturn() {
         returnTask?.cancel()
         returnTask = Task { @MainActor in
@@ -577,27 +682,27 @@ private struct LyricsView: View {
     }
 
     @ViewBuilder
-    private func lyricRow(_ line: LyricLine, index: Int) -> some View {
-        let isCurrent = currentIndex == index
+    private func lyricRow(_ line: LyricLine, index: Int, current: Int, progress: TimeInterval) -> some View {
+        let isCurrent = current == index
         VStack(alignment: .leading, spacing: 4) {
             if line.isWordTimed {
-                wordText(line, isCurrent: isCurrent)
+                wordText(line, isCurrent: isCurrent, progress: progress)
             } else {
                 Text(line.text)
                     .font(isCurrent ? .title2.weight(.bold) : .title3.weight(.semibold))
-                    .foregroundStyle(color(for: index))
+                    .foregroundStyle(color(for: index, current: current))
             }
             if let translation = line.translation, !translation.isEmpty {
                 Text(translation)
                     .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
-                    .foregroundStyle(color(for: index).opacity(0.75))
+                    .foregroundStyle(color(for: index, current: current).opacity(0.75))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func wordText(_ line: LyricLine, isCurrent: Bool) -> some View {
-        let activeIndex = isCurrent ? LyricsParser.activeWordIndex(at: player.progress, in: line) : nil
+    private func wordText(_ line: LyricLine, isCurrent: Bool, progress: TimeInterval) -> some View {
+        let activeIndex = isCurrent ? LyricsParser.activeWordIndex(at: progress, in: line) : nil
         var attributed = AttributedString()
         for (index, word) in line.words.enumerated() {
             var piece = AttributedString(word.text)
@@ -612,8 +717,7 @@ private struct LyricsView: View {
             .font(isCurrent ? .title2.weight(.bold) : .title3.weight(.semibold))
     }
 
-    private func color(for index: Int) -> Color {
-        guard let current = currentIndex else { return .white.opacity(0.6) }
+    private func color(for index: Int, current: Int) -> Color {
         if index == current { return .white }
         if index < current { return .white.opacity(0.28) }
         return .white.opacity(0.5)
@@ -706,58 +810,65 @@ private struct SpinningRecord: View {
     private let period: Double = 15
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || !spinning)) { timeline in
-            let date = timeline.date
-            let angle = (player.spinElapsed / period * 360).truncatingRemainder(dividingBy: 360)
+        // minimumInterval 传 nil：跟随屏幕刷新率自动适配——
+        // 60Hz 设备按 60 帧更新，ProMotion 设备（iPhone 13 Pro 及以后 / iPad Pro）按 120 帧更新；
+        // 暂停时 paused 让时间线完全停摆，系统得以把刷新率降到低频（ProMotion 最低 1Hz）。
+        ZStack {
+            TimelineView(.animation(minimumInterval: nil, paused: !player.isPlaying || !spinning)) { timeline in
+                let date = timeline.date
+                let angle = (player.spinElapsed / period * 360).truncatingRemainder(dividingBy: 360)
 
-            ZStack {
-                // 盘面 = 歌曲图片
-                ArtworkView(data: track.artworkData, size: size, radius: size / 2)
-                    .rotationEffect(.degrees(angle))
-                    .overlay {
-                        // 唱片沟槽
-                        ForEach(0..<7, id: \.self) { index in
-                            Circle()
-                                .stroke(.black.opacity(0.10), lineWidth: 1)
-                                .padding(size * 0.055 * CGFloat(index + 1))
-                        }
-                    }
-                    .shadow(color: .black.opacity(0.5), radius: 18, y: 10)
-
-                // 边缘暗角
-                Circle().stroke(
-                    AngularGradient(
-                        gradient: Gradient(colors: [.clear, .clear, .black.opacity(0.25), .clear]),
-                        center: .center
-                    ),
-                    lineWidth: size * 0.08
-                )
-                .blur(radius: 6)
-
-                // 旋转高光，让转动可见
-                Circle()
-                    .fill(
-                        AngularGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: .white.opacity(0.22), location: 0.0),
-                                .init(color: .clear, location: 0.16),
-                                .init(color: .clear, location: 0.55),
-                                .init(color: .white.opacity(0.12), location: 0.72),
-                                .init(color: .clear, location: 0.86)
-                            ]),
-                            center: .center
-                        )
-                    )
-                    .blendMode(.plusLighter)
-                    .rotationEffect(.degrees(angle))
-                    .allowsHitTesting(false)
+                ZStack {
+                    // 只有真实需要更新的两层放在高刷时间线中。
+                    ArtworkView(data: track.artworkData, size: size, radius: size / 2, cacheKey: track.id)
+                        .rotationEffect(.degrees(angle))
+                    rotatingHighlight(angle: angle)
+                }
+                .onChange(of: date) { _, new in
+                    player.advanceSpin(at: new)
+                }
             }
-            .onChange(of: date) { _, new in
-                // 由播放器推进累计角度：内部会校验时间戳单调递增，
-                // 避免把暂停的这段时间一次性算进去导致唱片猛转一下。
-                player.advanceSpin(at: new)
-            }
+            staticDecorations
         }
+        .shadow(color: .black.opacity(0.5), radius: 18, y: 10)
+    }
+
+    private var staticDecorations: some View {
+        ZStack {
+            ForEach(0..<7, id: \.self) { index in
+                Circle()
+                    .stroke(.black.opacity(0.10), lineWidth: 1)
+                    .padding(size * 0.055 * CGFloat(index + 1))
+            }
+            Circle().stroke(
+                AngularGradient(
+                    gradient: Gradient(colors: [.clear, .clear, .black.opacity(0.25), .clear]),
+                    center: .center
+                ),
+                lineWidth: size * 0.08
+            )
+            .blur(radius: 6)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func rotatingHighlight(angle: Double) -> some View {
+        Circle()
+            .fill(
+                AngularGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .white.opacity(0.22), location: 0.0),
+                        .init(color: .clear, location: 0.16),
+                        .init(color: .clear, location: 0.55),
+                        .init(color: .white.opacity(0.12), location: 0.72),
+                        .init(color: .clear, location: 0.86)
+                    ]),
+                    center: .center
+                )
+            )
+            .blendMode(.plusLighter)
+            .rotationEffect(.degrees(angle))
+            .allowsHitTesting(false)
     }
 }
 
@@ -910,7 +1021,8 @@ struct MusicCollectionPage: View {
                         ArtworkView(
                             data: tracks.first?.artworkData,
                             size: kind.usesRoundArtwork ? 140 : 170,
-                            radius: kind.usesRoundArtwork ? 70 : 12
+                            radius: kind.usesRoundArtwork ? 70 : 12,
+                            cacheKey: tracks.first?.id
                         )
                         .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
 
@@ -936,7 +1048,7 @@ struct MusicCollectionPage: View {
                     ForEach(tracks) { track in
                         TrackRow(track: track)
                             .onTapGesture {
-                                player.play(track)
+                                // TrackRow 已负责播放；这里只关闭详情页，避免一次点按触发两次播放切换。
                                 dismiss()
                             }
                     }
@@ -964,7 +1076,7 @@ private struct QueueSheet: View {
             List {
                 ForEach(Array(player.queue.enumerated()), id: \.element.id) { index, track in
                     HStack(spacing: 10) {
-                        ArtworkView(data: track.artworkData, size: 36, radius: 5)
+                        ArtworkView(data: track.artworkData, size: 36, radius: 5, cacheKey: track.id)
                         VStack(alignment: .leading) {
                             Text(track.title).font(.subheadline).lineLimit(1)
                             Text(track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)

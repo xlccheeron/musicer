@@ -195,7 +195,8 @@ final class SettingsStore: ObservableObject {
     func accentColor(for track: Track?) -> Color {
         switch accent {
         case .random:
-            return ArtworkPalette.accent(from: track?.artworkData) ?? Color(red: 0.95, green: 0.16, blue: 0.30)
+            return ArtworkPalette.accent(from: track?.artworkData, cacheKey: track?.id)
+                ?? Color(red: 0.95, green: 0.16, blue: 0.30)
         case .blue, .purple, .pink, .red, .orange, .yellow, .green:
             return accent.color ?? .accentColor
         }
